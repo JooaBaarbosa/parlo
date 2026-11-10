@@ -1,3 +1,4 @@
+import asyncio
 import random
 import uuid
 from collections.abc import AsyncIterator
@@ -23,6 +24,7 @@ from parlo.auth.actors import Actor, get_actor, get_settings_dep, require_owner
 from parlo.auth.demo import ensure_demo_budget
 from parlo.config import Settings
 from parlo.db import get_db
+from parlo.reports.generator import Report, finish_and_report
 from parlo.scenarios.loader import Scenario
 from parlo.sessions import repository as repo
 from parlo.sessions.models import SessionRow
@@ -208,20 +210,30 @@ def _sse_payload(event: TurnEvent, session: SessionRow) -> tuple[str, dict[str, 
             return "session_finished", {}
 
 
+async def _emit(event: TurnEvent, session: SessionRow, deps: TutorDeps) -> str:
+    if isinstance(event, SessionFinished):
+        # The report must exist before the client is told to open it. Shielded so a
+        # disconnect cannot cancel the finishing halfway.
+        await asyncio.shield(deps.spawn(finish_and_report(deps, session.id)))
+    return format_event(*_sse_payload(event, session))
+
+
 async def _stream(
-    events: AsyncIterator[TurnEvent], first: TurnEvent, session: SessionRow
+    events: AsyncIterator[TurnEvent], first: TurnEvent, session: SessionRow, deps: TutorDeps
 ) -> AsyncIterator[str]:
     try:
-        yield format_event(*_sse_payload(first, session))
+        yield await _emit(first, session, deps)
         async for event in events:
-            yield format_event(*_sse_payload(event, session))
+            yield await _emit(event, session, deps)
     finally:
         aclose = getattr(events, "aclose", None)
         if aclose is not None:
             await aclose()
 
 
-async def _sse_response(events: AsyncIterator[TurnEvent], session: SessionRow) -> StreamingResponse:
+async def _sse_response(
+    events: AsyncIterator[TurnEvent], session: SessionRow, deps: TutorDeps
+) -> StreamingResponse:
     """Pull the first event before responding so budget/conflict errors become real HTTP errors."""
     headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     try:
@@ -231,7 +243,7 @@ async def _sse_response(events: AsyncIterator[TurnEvent], session: SessionRow) -
     except IntegrityError:
         raise _conflict("turn_in_progress") from None
     return StreamingResponse(
-        _stream(events, first, session), media_type="text/event-stream", headers=headers
+        _stream(events, first, session, deps), media_type="text/event-stream", headers=headers
     )
 
 
@@ -245,7 +257,8 @@ async def post_turn(
     last = await repo.last_message(db, session.id)
     if last is not None and last.role == "user":
         raise _conflict("turn_in_progress")
-    return await _sse_response(start_turn(_deps(request), session, body.text), session)
+    deps = _deps(request)
+    return await _sse_response(start_turn(deps, session, body.text), session, deps)
 
 
 @router.post("/api/sessions/{session_id}/turns/retry")
@@ -256,4 +269,21 @@ async def retry_turn(
     last = await repo.last_message(db, session.id)
     if last is None or last.role != "user":
         raise _conflict("nothing_to_retry")
-    return await _sse_response(retry_reply(_deps(request), session), session)
+    deps = _deps(request)
+    return await _sse_response(retry_reply(deps, session), session, deps)
+
+
+@router.post("/api/sessions/{session_id}/finish")
+async def finish_session(
+    session_id: uuid.UUID, request: Request, db: DbDep, actor: ActorDep
+) -> Report:
+    session = await _owned_session(db, actor, session_id)
+    return await finish_and_report(_deps(request), session.id)
+
+
+@router.get("/api/sessions/{session_id}/report")
+async def get_report(session_id: uuid.UUID, request: Request, db: DbDep, actor: ActorDep) -> Report:
+    session = await _owned_session(db, actor, session_id)
+    if session.status != "finished":
+        raise HTTPException(status_code=404, detail={"code": "report_not_ready"})
+    return await finish_and_report(_deps(request), session.id)
