@@ -34,10 +34,16 @@ def settings(database_url: str) -> Settings:
         llm_provider="fake",
         model_prices={
             "claude-sonnet-5-5": ModelPrice(
-                input=Decimal("3"), output=Decimal("15"), cache_read=Decimal("0.3")
+                input=Decimal("3"),
+                output=Decimal("15"),
+                cache_read=Decimal("0.3"),
+                cache_write=Decimal("3.75"),
             ),
             "claude-haiku-5-5": ModelPrice(
-                input=Decimal("1"), output=Decimal("5"), cache_read=Decimal("0.1")
+                input=Decimal("1"),
+                output=Decimal("5"),
+                cache_read=Decimal("0.1"),
+                cache_write=Decimal("1.25"),
             ),
         },
         owner_username="owner",

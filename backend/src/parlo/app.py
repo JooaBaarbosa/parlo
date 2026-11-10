@@ -7,10 +7,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from parlo.api import scenarios as scenarios_api
 from parlo.config import Settings, get_settings
 from parlo.db import make_engine, make_session_factory
+from parlo.llm.base import LLMClient
 from parlo.scenarios.loader import load_scenarios
 
 
-def create_app(settings: Settings | None = None, llm: object | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, llm: LLMClient | None = None) -> FastAPI:
     settings = settings or get_settings()
 
     @asynccontextmanager
