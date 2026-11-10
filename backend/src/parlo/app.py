@@ -8,6 +8,7 @@ from parlo.api import scenarios as scenarios_api
 from parlo.config import Settings, get_settings
 from parlo.db import make_engine, make_session_factory
 from parlo.llm.base import LLMClient
+from parlo.llm.factory import make_llm
 from parlo.scenarios.loader import load_scenarios
 
 
@@ -27,7 +28,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None) -
 
     app = FastAPI(title="Parlo", lifespan=lifespan)
     app.state.settings = settings
-    app.state.llm = llm
+    app.state.llm = llm or make_llm(settings)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
