@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:18.6-alpine
+    environment:
+      POSTGRES_USER: parlo
+      POSTGRES_PASSWORD: parlo
+      POSTGRES_DB: parlo
+    ports:
+      - "5432:5432"
+    volumes:
+      - parlo-pgdata:/var/lib/postgresql
+      - ./backend/docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U parlo -d parlo_test"]
+      interval: 2s
+      retries: 30
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    working_dir: /app
+    volumes:
+      - ./backend:/app
+      - backend-venv:/opt/venv
+    environment:
+      UV_PROJECT_ENVIRONMENT: /opt/venv
+      PARLO_DATABASE_URL: postgresql+asyncpg://parlo:parlo@db:5432/parlo
+      PARLO_TEST_DATABASE_URL: postgresql+asyncpg://parlo:parlo@db:5432/parlo_test
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  parlo-pgdata:
+  backend-venv:
