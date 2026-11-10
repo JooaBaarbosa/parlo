@@ -1,3 +1,4 @@
+import ipaddress
 import uuid
 from dataclasses import dataclass
 from typing import Annotated
@@ -24,17 +25,20 @@ def get_settings_dep(request: Request) -> Settings:
 
 
 def client_ip(request: Request, settings: Settings) -> str:
+    """Caller IP, normalized. With trust_proxy the first X-Forwarded-For entry is used, so the
+    reverse proxy MUST overwrite (not append to) that header; an unparsable value is ignored."""
     if settings.trust_proxy:
         forwarded = request.headers.get("x-forwarded-for")
         if forwarded:
-            first = forwarded.split(",")[0].strip()
-            if first:
-                return first
+            try:
+                return str(ipaddress.ip_address(forwarded.split(",")[0].strip()))
+            except ValueError:
+                pass
     return request.client.host if request.client else "unknown"
 
 
 def _unauthorized() -> HTTPException:
-    return HTTPException(status_code=401, detail="Nao autenticado")
+    return HTTPException(status_code=401, detail="Não autenticado")
 
 
 async def get_actor(

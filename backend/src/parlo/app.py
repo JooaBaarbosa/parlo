@@ -13,8 +13,15 @@ from parlo.llm.factory import make_llm
 from parlo.scenarios.loader import load_scenarios
 
 
+def validate_settings(settings: Settings) -> None:
+    weak = settings.secret_key == "change-me" or len(settings.secret_key) < 32
+    if weak and (settings.cookie_secure or settings.llm_provider == "anthropic"):
+        raise ValueError("PARLO_SECRET_KEY must be set to a random value of at least 32 characters")
+
+
 def create_app(settings: Settings | None = None, llm: LLMClient | None = None) -> FastAPI:
     settings = settings or get_settings()
+    validate_settings(settings)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

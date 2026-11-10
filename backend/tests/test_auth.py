@@ -1,3 +1,4 @@
+import asyncio
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -10,7 +11,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from parlo.app import create_app
+from parlo.app import create_app, validate_settings
 from parlo.auth.demo import ensure_demo_budget
 from parlo.auth.models import Visitor
 from parlo.auth.passwords import hash_password, verify_password
@@ -81,7 +82,9 @@ async def test_logout_clears_cookie(owner_client: AsyncClient) -> None:
     response = await owner_client.post("/api/auth/logout")
 
     assert response.status_code == 204
-    assert f'{COOKIE_NAME}=""' in response.headers["set-cookie"]
+    header = response.headers["set-cookie"]
+    assert f'{COOKIE_NAME}=""' in header
+    assert "Max-Age=0" in header
     assert (await owner_client.get("/api/auth/me")).status_code == 401
 
 
@@ -230,3 +233,78 @@ def test_cli_hash_password_prints_verifiable_hash(
     main(["hash-password"])
 
     assert verify_password("s3cret", capsys.readouterr().out.strip())
+
+
+async def test_secure_flag_set_when_cookie_secure(
+    owner_settings: Settings, engine: AsyncEngine, db: AsyncSession
+) -> None:
+    app = create_app(
+        owner_settings.model_copy(update={"cookie_secure": True, "secret_key": "x" * 32})
+    )
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            login = await c.post(
+                "/api/auth/login", json={"username": "owner", "password": PASSWORD}
+            )
+            demo = await c.post("/api/demo/start")
+            logout = await c.post("/api/auth/logout")
+
+    for response in (login, demo, logout):
+        assert "secure" in response.headers["set-cookie"].lower()
+
+
+async def test_secure_flag_absent_by_default(owner_client: AsyncClient) -> None:
+    response = await owner_client.post(
+        "/api/auth/login", json={"username": "owner", "password": PASSWORD}
+    )
+
+    assert "secure" not in response.headers["set-cookie"].lower()
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("not-an-ip", "127.0.0.1"),
+        ("<script>" * 100, "127.0.0.1"),
+        ("2001:0DB8:0:0:0:0:0:1", "2001:db8::1"),
+        ("203.0.113.7, 10.0.0.1", "203.0.113.7"),
+    ],
+)
+async def test_forwarded_for_is_parsed_and_normalized(
+    settings: Settings, engine: AsyncEngine, db: AsyncSession, header: str, expected: str
+) -> None:
+    app = create_app(settings.model_copy(update={"trust_proxy": True}))
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            await c.post("/api/demo/start", headers={"X-Forwarded-For": header})
+
+    ips = [v.ip for v in (await db.execute(Visitor.__table__.select())).all()]
+    assert ips == [expected]
+
+
+async def test_concurrent_demo_starts_respect_ip_limit(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    results = await asyncio.gather(*(client.post("/api/demo/start") for _ in range(8)))
+
+    assert sorted(r.status_code for r in results) == [201] * 3 + [429] * 5
+
+
+def test_validate_settings_rejects_weak_secret_in_production_like_configs(
+    settings: Settings,
+) -> None:
+    for weak in ("change-me", "short"):
+        with pytest.raises(ValueError):
+            validate_settings(
+                settings.model_copy(update={"secret_key": weak, "cookie_secure": True})
+            )
+        with pytest.raises(ValueError):
+            validate_settings(
+                settings.model_copy(update={"secret_key": weak, "llm_provider": "anthropic"})
+            )
+    validate_settings(settings)
+    validate_settings(
+        settings.model_copy(
+            update={"secret_key": "x" * 32, "cookie_secure": True, "llm_provider": "anthropic"}
+        )
+    )
