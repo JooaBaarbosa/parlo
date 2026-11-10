@@ -1,0 +1,109 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.7"
+  NODE_VERSION: "24"
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.6-alpine
+        env:
+          POSTGRES_USER: parlo
+          POSTGRES_PASSWORD: parlo
+          POSTGRES_DB: parlo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U parlo -d parlo_test"
+          --health-interval 2s
+          --health-retries 30
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      PARLO_TEST_DATABASE_URL: postgresql+asyncpg://parlo:parlo@localhost:5432/parlo_test
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run mypy src
+      - run: uv run pytest -v
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+
+  e2e:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.6-alpine
+        env:
+          POSTGRES_USER: parlo
+          POSTGRES_PASSWORD: parlo
+          POSTGRES_DB: parlo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U parlo -d parlo"
+          --health-interval 2s
+          --health-retries 30
+    env:
+      PARLO_DATABASE_URL: postgresql+asyncpg://parlo:parlo@localhost:5432/parlo
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Prepare backend and seed words
+        working-directory: backend
+        run: |
+          uv sync --locked
+          uv run alembic upgrade head
+          uv run parlo import-words tests/data/e2e_words.csv
+      - name: Install frontend and Playwright
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run e2e
+        working-directory: frontend
+        run: npx playwright test
+      - uses: actions/upload-artifact@v7.0.2
+        if: failure()
+        with:
+          name: playwright-report
+          path: frontend/playwright-report
+          retention-days: 7
