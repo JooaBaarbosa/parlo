@@ -141,13 +141,16 @@ async def list_analyses(db: AsyncSession, session_id: uuid.UUID) -> list[Analysi
     return list(result.scalars())
 
 
-async def finish_session(db: AsyncSession, session_id: uuid.UUID, feedback: dict[str, Any]) -> None:
+async def finish_session(
+    db: AsyncSession, session_id: uuid.UUID, feedback: dict[str, Any], *, commit: bool = True
+) -> None:
     await db.execute(
         update(SessionRow)
         .where(SessionRow.id == session_id)
         .values(status="finished", finished_at=datetime.now(UTC), report_feedback=feedback)
     )
-    await db.commit()
+    if commit:
+        await db.commit()
 
 
 async def record_usage(
@@ -189,7 +192,9 @@ async def get_mastered_word_ids(db: AsyncSession) -> set[int]:
     return set(result.scalars())
 
 
-async def apply_word_progress(db: AsyncSession, statuses: dict[int, WordStatus]) -> None:
+async def apply_word_progress(
+    db: AsyncSession, statuses: dict[int, WordStatus], *, commit: bool = True
+) -> None:
     for word_id, status in statuses.items():
         counter = _COUNTER_BY_STATUS[status]
         stmt = insert(WordProgress).values(word_id=word_id, **{counter: 1})
@@ -201,7 +206,8 @@ async def apply_word_progress(db: AsyncSession, statuses: dict[int, WordStatus])
             },
         )
         await db.execute(stmt)
-    await db.commit()
+    if commit:
+        await db.commit()
 
 
 async def list_owner_sessions(db: AsyncSession) -> list[SessionRow]:

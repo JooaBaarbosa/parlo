@@ -145,7 +145,9 @@ async def finish_and_report(deps: TutorDeps, session_id: uuid.UUID) -> Report:
         )
         feedback = await _generate_feedback(deps, session, summary, scenario_type == "interview")
         saved = feedback.model_dump(mode="json") if feedback else {"unavailable": True}
-        await repo.finish_session(db, session_id, saved)
+        # One transaction, committed while the row lock is held: finished implies progress applied.
+        await repo.finish_session(db, session_id, saved, commit=False)
         if session.owner_kind == "owner":
-            await repo.apply_word_progress(db, board)
+            await repo.apply_word_progress(db, board, commit=False)
+        await db.commit()
         return _build_report(deps, session, analyses, feedback)
