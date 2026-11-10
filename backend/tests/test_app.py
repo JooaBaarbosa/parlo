@@ -20,9 +20,9 @@ async def test_cors_allows_configured_origin(client: AsyncClient) -> None:
 
 
 async def test_db_fixture_connects_after_migrations(db: AsyncSession) -> None:
-    result = await db.execute(text("SELECT version_num FROM alembic_version"))
+    result = await db.execute(text("SELECT count(*) FROM words"))
 
-    assert result.all() == []
+    assert result.scalar_one() == 0
 
 
 async def test_truncate_all_empties_tables_without_a_model(

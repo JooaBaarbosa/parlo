@@ -19,6 +19,9 @@ dependencies = [
     "httpx==0.28.1",
 ]
 
+[project.scripts]
+parlo = "parlo.cli:main"
+
 [dependency-groups]
 dev = [
     "pytest==9.2.0",
@@ -56,3 +59,7 @@ asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 pythonpath = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["kagglehub"]
+ignore_missing_imports = true
