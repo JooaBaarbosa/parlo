@@ -1,0 +1,121 @@
+# Casos de avaliação da análise de turnos. must_flag: trechos que precisam aparecer em algum "original".
+- id: correct-borrow
+  level: intermediate
+  target_words: [borrow]
+  user_text: "Could I borrow your pen for a minute?"
+  expected_usage: {borrow: used_correctly}
+  must_flag: []
+- id: correct-two-words
+  level: intermediate
+  target_words: [invoice, deadline]
+  user_text: "I will send the invoice before the deadline on Friday."
+  expected_usage: {invoice: used_correctly, deadline: used_correctly}
+  must_flag: []
+- id: correct-inflection
+  level: beginner
+  target_words: [cook]
+  user_text: "My father cooks dinner every Sunday."
+  expected_usage: {cook: used_correctly}
+  must_flag: []
+- id: correct-advanced
+  level: advanced
+  target_words: [reluctant]
+  user_text: "She was reluctant to sign the contract without consulting her lawyer."
+  expected_usage: {reluctant: used_correctly}
+  must_flag: []
+- id: wrong-meaning-borrow
+  level: intermediate
+  target_words: [borrow]
+  user_text: "Yesterday I borrow my friend ten dollars, so now he owes me money."
+  expected_usage: {borrow: used_incorrectly}
+  must_flag: ["borrow my friend"]
+- id: wrong-meaning-assist
+  level: intermediate
+  target_words: [assist]
+  user_text: "I assisted the concert last night and it was amazing."
+  expected_usage: {assist: used_incorrectly}
+  must_flag: ["assisted the concert"]
+- id: wrong-meaning-pretend
+  level: intermediate
+  target_words: [pretend]
+  user_text: "I pretend to visit my grandmother next weekend."
+  expected_usage: {pretend: used_incorrectly}
+  must_flag: ["I pretend to visit"]
+- id: wrong-grammar-deadline
+  level: intermediate
+  target_words: [deadline]
+  user_text: "The deadline are tomorrow and we has not finished."
+  expected_usage: {deadline: used_correctly}
+  must_flag: ["deadline are", "we has"]
+- id: absent-word
+  level: beginner
+  target_words: [garden, kitchen]
+  user_text: "I like to eat pizza with my friends."
+  expected_usage: {garden: not_used, kitchen: not_used}
+  must_flag: []
+- id: absent-one-of-two
+  level: intermediate
+  target_words: [invoice, receipt]
+  user_text: "I always keep the receipt after I buy something."
+  expected_usage: {invoice: not_used, receipt: used_correctly}
+  must_flag: []
+- id: agreement-subject-verb
+  level: beginner
+  target_words: [teacher]
+  user_text: "My teacher are very kind and she help me a lot."
+  expected_usage: {teacher: used_correctly}
+  must_flag: ["teacher are", "she help"]
+- id: agreement-plural
+  level: beginner
+  target_words: [book]
+  user_text: "I have three book and two pen on my desk."
+  expected_usage: {book: used_incorrectly}
+  must_flag: ["three book", "two pen"]
+- id: agreement-plural-verb
+  level: intermediate
+  target_words: [meeting]
+  user_text: "The meeting was long and the managers was tired."
+  expected_usage: {meeting: used_correctly}
+  must_flag: ["managers was"]
+- id: preposition-in-monday
+  level: beginner
+  target_words: [appointment]
+  user_text: "I have an appointment in Monday at nine."
+  expected_usage: {appointment: used_correctly}
+  must_flag: ["in Monday"]
+- id: preposition-depend
+  level: intermediate
+  target_words: [depend]
+  user_text: "It depends of the weather, so I am not sure about the trip."
+  expected_usage: {depend: used_correctly}
+  must_flag: ["depends of"]
+- id: preposition-arrive
+  level: intermediate
+  target_words: [arrive]
+  user_text: "We arrived to the airport two hours before the flight."
+  expected_usage: {arrive: used_correctly}
+  must_flag: ["arrived to"]
+- id: tense-past-simple
+  level: beginner
+  target_words: [visit]
+  user_text: "Yesterday I visit my aunt and we eat lunch together."
+  expected_usage: {visit: used_incorrectly}
+  must_flag: ["I visit", "we eat"]
+- id: tense-present-perfect
+  level: intermediate
+  target_words: [finish]
+  user_text: "I have finish the report already, so I am free now."
+  expected_usage: {finish: used_incorrectly}
+  must_flag: ["have finish"]
+- id: tense-since
+  level: intermediate
+  target_words: [live]
+  user_text: "I live in this city since 2019 and I love it."
+  expected_usage: {live: used_correctly}
+  must_flag: ["I live in this city since"]
+- id: tense-future-clause
+  level: advanced
+  target_words: [postpone]
+  user_text: "If the client will cancel the call, we will postpone the launch."
+  expected_usage: {postpone: used_correctly}
+  must_flag: ["will cancel"]

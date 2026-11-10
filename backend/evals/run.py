@@ -1,0 +1,139 @@
+"""Avaliação da análise de turnos: `python -m evals.run --model <id>`.
+
+É uma medição, não um gate: o processo sai com código 0 sempre que a execução termina.
+"""
+
+import argparse
+import asyncio
+import os
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from parlo.llm.base import ChatMessage, LLMClient, LLMError
+from parlo.tutor.analysis import TurnAnalysis, normalize_word_usage
+from parlo.tutor.engine import ANALYSIS_MAX_TOKENS
+from parlo.tutor.prompts import analysis_system
+from parlo.vocab.models import Word
+
+CASES_PATH = Path(__file__).parent / "cases.yaml"
+
+
+@dataclass(frozen=True)
+class CaseScore:
+    id: str
+    usage_correct: int
+    usage_total: int
+    flag_hit: int
+    flag_total: int
+    false_positive: bool
+
+
+@dataclass(frozen=True)
+class Summary:
+    usage_accuracy: float
+    flag_recall: float
+    false_positive_rate: float
+
+
+def score_case(case: dict[str, Any], analysis: TurnAnalysis) -> CaseScore:
+    targets = {w: i for i, w in enumerate(case["target_words"])}
+    status_by_id = {e["word_id"]: e["status"] for e in normalize_word_usage(analysis, targets)}
+    expected: dict[str, str] = case["expected_usage"]
+    usage_correct = sum(1 for w, i in targets.items() if status_by_id[i] == expected[w])
+    originals = [c.original.lower() for c in analysis.corrections]
+    must_flag: list[str] = case["must_flag"]
+    flag_hit = sum(1 for m in must_flag if any(m.lower() in o for o in originals))
+    return CaseScore(
+        id=case["id"],
+        usage_correct=usage_correct,
+        usage_total=len(targets),
+        flag_hit=flag_hit,
+        flag_total=len(must_flag),
+        false_positive=not must_flag and bool(analysis.corrections),
+    )
+
+
+def _ratio(num: int, den: int) -> float:
+    return num / den if den else 1.0
+
+
+def summarize(scores: list[CaseScore]) -> Summary:
+    clean = [s for s in scores if s.flag_total == 0]
+    return Summary(
+        usage_accuracy=_ratio(
+            sum(s.usage_correct for s in scores), sum(s.usage_total for s in scores)
+        ),
+        flag_recall=_ratio(sum(s.flag_hit for s in scores), sum(s.flag_total for s in scores)),
+        false_positive_rate=(
+            sum(1 for s in clean if s.false_positive) / len(clean) if clean else 0.0
+        ),
+    )
+
+
+def _transient_words(case: dict[str, Any]) -> list[Word]:
+    # Not persisted: only the fields the analysis prompt reads need real values.
+    return [
+        Word(word=w, level=case["level"], definition="(no definition in eval)")
+        for w in case["target_words"]
+    ]
+
+
+async def run_case(llm: LLMClient, model: str, case: dict[str, Any]) -> TurnAnalysis:
+    analysis, _usage = await llm.structured(
+        model=model,
+        system=analysis_system(case["level"], _transient_words(case)),
+        messages=[ChatMessage(role="user", content=case["user_text"])],
+        schema=TurnAnalysis,
+        max_tokens=ANALYSIS_MAX_TOKENS,
+    )
+    return analysis
+
+
+def _pct(value: float) -> str:
+    return f"{value * 100:.0f}%"
+
+
+async def main_async(model: str) -> None:
+    import anthropic
+
+    from parlo.llm.anthropic_client import AnthropicLLM
+
+    llm = AnthropicLLM(anthropic.AsyncAnthropic(max_retries=2))
+    cases: list[dict[str, Any]] = yaml.safe_load(CASES_PATH.read_text(encoding="utf-8"))
+    scores: list[CaseScore] = []
+    for case in cases:
+        try:
+            analysis = await run_case(llm, model, case)
+        except LLMError as exc:
+            print(f"{case['id']}: ERRO ({exc})")
+            continue
+        s = score_case(case, analysis)
+        scores.append(s)
+        fp = " falso-positivo" if s.false_positive else ""
+        print(
+            f"{s.id}: word_usage {s.usage_correct}/{s.usage_total} "
+            f"must_flag {s.flag_hit}/{s.flag_total}{fp}"
+        )
+    total = summarize(scores)
+    print(f"\nModelo: {model}  casos avaliados: {len(scores)}/{len(cases)}")
+    print(f"Acurácia word_usage: {_pct(total.usage_accuracy)}")
+    print(f"Recall must_flag: {_pct(total.flag_recall)}")
+    print(f"Falso positivo: {_pct(total.false_positive_rate)}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Avalia a análise de turnos.")
+    parser.add_argument("--model", required=True, help="id do modelo Anthropic")
+    args = parser.parse_args()
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        print("ANTHROPIC_API_KEY não definida. Exporte a chave e rode de novo.", file=sys.stderr)
+        sys.exit(1)
+    asyncio.run(main_async(args.model))
+
+
+if __name__ == "__main__":
+    main()
