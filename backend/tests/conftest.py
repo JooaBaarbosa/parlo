@@ -52,6 +52,7 @@ def settings(database_url: str) -> Settings:
         trust_proxy=False,
         cors_origins=["http://localhost:5173"],
         cookie_secure=False,
+        run_background_jobs=False,
     )
 
 

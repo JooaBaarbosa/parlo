@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     trust_proxy: bool = False
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
     cookie_secure: bool = False
+    run_background_jobs: bool = True
     scenarios_path: Path = Path(__file__).resolve().parents[2] / "scenarios.yaml"
 
 
