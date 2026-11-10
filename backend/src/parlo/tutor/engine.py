@@ -1,0 +1,310 @@
+import asyncio
+import uuid
+from collections.abc import AsyncGenerator, AsyncIterator, Coroutine
+from contextlib import aclosing
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from parlo.auth.demo import ensure_demo_budget
+from parlo.config import Settings
+from parlo.llm.base import (
+    ChatMessage,
+    LLMClient,
+    LLMError,
+    StreamDone,
+    SystemPrompt,
+    TextDelta,
+    Usage,
+)
+from parlo.llm.pricing import estimate_cost
+from parlo.scenarios.loader import Scenario
+from parlo.sessions import repository as repo
+from parlo.sessions.models import Message, OwnerKind, SessionRow
+from parlo.tutor.analysis import Correction, TurnAnalysis, WordUsage, normalize_word_usage
+from parlo.tutor.prompts import analysis_system, tutor_system
+
+
+class TurnLimits:
+    OWNER_MAX_TURNS = 30
+    DEMO_MAX_TURNS = 8
+
+
+HISTORY_MAX_MESSAGES = 20
+REPLY_MAX_TOKENS = 400
+ANALYSIS_MAX_TOKENS = 1024
+
+
+@dataclass(frozen=True)
+class TutorDelta:
+    text: str
+
+
+@dataclass(frozen=True)
+class TutorDone:
+    message_id: int
+
+
+@dataclass(frozen=True)
+class AnalysisReady:
+    message_id: int
+    status: Literal["ok", "unavailable"]
+    analysis: TurnAnalysis | None
+
+
+@dataclass(frozen=True)
+class TurnFailed:
+    code: Literal["reply_failed"] = "reply_failed"
+
+
+@dataclass(frozen=True)
+class SessionFinished:
+    pass
+
+
+type TurnEvent = TutorDelta | TutorDone | AnalysisReady | TurnFailed | SessionFinished
+
+
+@dataclass
+class TutorDeps:
+    llm: LLMClient
+    session_factory: async_sessionmaker[AsyncSession]
+    settings: Settings
+    scenarios: dict[str, Scenario]
+    background_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
+
+    def spawn[T](self, coro: Coroutine[Any, Any, T]) -> asyncio.Task[T]:
+        """Run `coro` as a task that is kept alive even if the caller goes away."""
+        task = asyncio.create_task(coro)
+        self.background_tasks.add(task)
+        task.add_done_callback(self.background_tasks.discard)
+        return task
+
+    async def drain(self) -> None:
+        """Wait for every tracked task, including retries scheduled while waiting."""
+        while self.background_tasks:
+            await asyncio.gather(*self.background_tasks, return_exceptions=True)
+
+
+@dataclass(frozen=True)
+class _TurnContext:
+    session_id: uuid.UUID
+    owner_kind: OwnerKind
+    model: str
+    scenario: Scenario
+    max_turns: int
+    reply_system: SystemPrompt
+    analysis_system: SystemPrompt
+    targets: dict[str, int]
+
+
+def _context(deps: TutorDeps, session: SessionRow) -> _TurnContext:
+    visitor = session.owner_kind == "visitor"
+    scenario = deps.scenarios[session.scenario_id]
+    words = list(session.words)
+    return _TurnContext(
+        session_id=session.id,
+        owner_kind="visitor" if visitor else "owner",
+        model=deps.settings.demo_model if visitor else deps.settings.owner_model,
+        scenario=scenario,
+        max_turns=TurnLimits.DEMO_MAX_TURNS if visitor else TurnLimits.OWNER_MAX_TURNS,
+        reply_system=tutor_system(scenario, session.level, words),
+        analysis_system=analysis_system(session.level, words),
+        targets={w.word.strip().lower(): w.id for w in words},
+    )
+
+
+def _history(messages: list[Message]) -> list[ChatMessage]:
+    return [
+        ChatMessage(role="user" if m.role == "user" else "assistant", content=m.content)
+        for m in messages[-HISTORY_MAX_MESSAGES:]
+    ]
+
+
+async def _ensure_budget(deps: TutorDeps, ctx: _TurnContext) -> None:
+    if ctx.owner_kind == "visitor":
+        async with deps.session_factory() as db:
+            await ensure_demo_budget(db, deps.settings)
+
+
+async def _record_usage(deps: TutorDeps, ctx: _TurnContext, usage: Usage) -> None:
+    cost = estimate_cost(usage, deps.settings.model_prices)
+    async with deps.session_factory() as db:
+        await repo.record_usage(
+            db, session_id=ctx.session_id, owner_kind=ctx.owner_kind, usage=usage, cost=cost
+        )
+
+
+async def start_turn(
+    deps: TutorDeps, session: SessionRow, user_text: str
+) -> AsyncIterator[TurnEvent]:
+    ctx = _context(deps, session)
+    await _ensure_budget(deps, ctx)
+    async with deps.session_factory() as db:
+        user_message = await repo.add_message(db, ctx.session_id, "user", user_text)
+        history = _history(await repo.list_messages(db, ctx.session_id))
+    async with aclosing(_run_reply_and_analysis(deps, ctx, history, user_message.id)) as events:
+        async for event in events:
+            yield event
+
+
+async def retry_reply(deps: TutorDeps, session: SessionRow) -> AsyncIterator[TurnEvent]:
+    ctx = _context(deps, session)
+    await _ensure_budget(deps, ctx)
+    async with deps.session_factory() as db:
+        messages = await repo.list_messages(db, ctx.session_id)
+    if not messages or messages[-1].role != "user":
+        raise ValueError("retry_reply requires the last message to be from the user")
+    async with aclosing(_run_reply_and_analysis(deps, ctx, _history(messages), None)) as events:
+        async for event in events:
+            yield event
+
+
+async def _run_reply_and_analysis(
+    deps: TutorDeps,
+    ctx: _TurnContext,
+    history: list[ChatMessage],
+    analyze_message_id: int | None,
+) -> AsyncGenerator[TurnEvent]:
+    """Stream the reply; when `analyze_message_id` is set, analyze that message concurrently."""
+    analysis_task = (
+        deps.spawn(_analyze(deps, ctx, history, analyze_message_id))
+        if analyze_message_id is not None
+        else None
+    )
+
+    async with aclosing(_stream_reply(deps, ctx, history)) as reply_events:
+        async for event in reply_events:
+            yield event
+
+    if analysis_task is not None and analyze_message_id is not None:
+        result = await analysis_task
+        if ctx.scenario.type == "practice":
+            status: Literal["ok", "unavailable"] = "ok" if result is not None else "unavailable"
+            yield AnalysisReady(message_id=analyze_message_id, status=status, analysis=result)
+
+    async with deps.session_factory() as db:
+        turns = await repo.count_user_turns(db, ctx.session_id)
+    if turns >= ctx.max_turns:
+        yield SessionFinished()
+
+
+async def _stream_reply(
+    deps: TutorDeps, ctx: _TurnContext, history: list[ChatMessage]
+) -> AsyncGenerator[TurnEvent]:
+    parts: list[str] = []
+    usage: Usage | None = None
+    stream = deps.llm.stream_text(
+        model=ctx.model,
+        system=ctx.reply_system,
+        messages=history,
+        max_tokens=REPLY_MAX_TOKENS,
+    )
+    try:
+        async for chunk in stream:
+            if isinstance(chunk, TextDelta):
+                parts.append(chunk.text)
+                yield TutorDelta(chunk.text)
+            elif isinstance(chunk, StreamDone):
+                usage = chunk.usage
+    except LLMError:
+        yield TurnFailed()
+        return
+    finally:
+        aclose = getattr(stream, "aclose", None)
+        if aclose is not None:
+            await aclose()
+    if usage is None:
+        yield TurnFailed()
+        return
+
+    async with deps.session_factory() as db:
+        tutor_message = await repo.add_message(db, ctx.session_id, "tutor", "".join(parts))
+    await _record_usage(deps, ctx, usage)
+    yield TutorDone(message_id=tutor_message.id)
+
+
+async def _call_analysis(
+    deps: TutorDeps, ctx: _TurnContext, history: list[ChatMessage]
+) -> TurnAnalysis:
+    analysis, usage = await deps.llm.structured(
+        model=ctx.model,
+        system=ctx.analysis_system,
+        messages=history,
+        schema=TurnAnalysis,
+        max_tokens=ANALYSIS_MAX_TOKENS,
+    )
+    await _record_usage(deps, ctx, usage)
+    return analysis
+
+
+async def _save_ok(
+    deps: TutorDeps, ctx: _TurnContext, message_id: int, analysis: TurnAnalysis
+) -> TurnAnalysis:
+    """Persist the analysis with word usage normalized to the session's target words."""
+    word_usage = normalize_word_usage(analysis, ctx.targets)
+    async with deps.session_factory() as db:
+        await repo.save_analysis(
+            db,
+            message_id=message_id,
+            status="ok",
+            corrections=[c.model_dump() for c in analysis.corrections],
+            word_usage=word_usage,
+        )
+    words_by_id = {word_id: word for word, word_id in ctx.targets.items()}
+    return TurnAnalysis(
+        corrections=analysis.corrections,
+        word_usage=[
+            WordUsage(word=words_by_id[u["word_id"]], status=u["status"]) for u in word_usage
+        ],
+    )
+
+
+async def _analyze(
+    deps: TutorDeps, ctx: _TurnContext, history: list[ChatMessage], message_id: int
+) -> TurnAnalysis | None:
+    for _ in range(2):
+        try:
+            analysis = await _call_analysis(deps, ctx, history)
+        except LLMError:
+            continue
+        return await _save_ok(deps, ctx, message_id, analysis)
+
+    async with deps.session_factory() as db:
+        await repo.save_analysis(
+            db, message_id=message_id, status="unavailable", corrections=[], word_usage=[]
+        )
+    deps.spawn(_retry_analysis_in_background(deps, ctx, history, message_id))
+    return None
+
+
+async def _retry_analysis_in_background(
+    deps: TutorDeps, ctx: _TurnContext, history: list[ChatMessage], message_id: int
+) -> None:
+    try:
+        analysis = await _call_analysis(deps, ctx, history)
+    except LLMError:
+        return
+    await _save_ok(deps, ctx, message_id, analysis)
+
+
+def demo_responder(schema: type[BaseModel], messages: list[ChatMessage]) -> BaseModel:
+    """Deterministic structured answers for the `fake` provider (local demo and e2e)."""
+    if schema is TurnAnalysis:
+        last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
+        corrections = (
+            [
+                Correction(
+                    original="I is",
+                    suggestion="I am",
+                    kind="grammar",
+                    explanation='Com o pronome "I", o verbo "to be" fica "am": "I am".',
+                )
+            ]
+            if "I is" in last_user
+            else []
+        )
+        return TurnAnalysis(corrections=corrections, word_usage=[])
+    raise LLMError(f"demo_responder has no answer for {schema.__name__}")
