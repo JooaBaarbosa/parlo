@@ -13,6 +13,7 @@ class ModelPrice(BaseModel):
     input: Decimal
     output: Decimal
     cache_read: Decimal
+    cache_write: Decimal
 
 
 class Settings(BaseSettings):
