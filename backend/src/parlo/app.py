@@ -6,11 +6,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from parlo.api import auth as auth_api
 from parlo.api import scenarios as scenarios_api
+from parlo.api import sessions as sessions_api
 from parlo.config import Settings, get_settings
 from parlo.db import make_engine, make_session_factory
 from parlo.llm.base import LLMClient
 from parlo.llm.factory import make_llm
 from parlo.scenarios.loader import load_scenarios
+from parlo.tutor.engine import TutorDeps
 
 
 def validate_settings(settings: Settings) -> None:
@@ -29,9 +31,17 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None) -
         app.state.engine = engine
         app.state.session_factory = make_session_factory(engine)
         app.state.scenarios = load_scenarios(settings.scenarios_path, known_categories=None)
+        deps = TutorDeps(
+            llm=app.state.llm,
+            session_factory=app.state.session_factory,
+            settings=settings,
+            scenarios=app.state.scenarios,
+        )
+        app.state.tutor_deps = deps
         try:
             yield
         finally:
+            await deps.drain()
             await engine.dispose()
 
     app = FastAPI(title="Parlo", lifespan=lifespan)
@@ -47,6 +57,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None) -
 
     app.include_router(auth_api.router)
     app.include_router(scenarios_api.router)
+    app.include_router(sessions_api.router)
 
     @app.get("/api/health")
     async def health() -> dict[str, str]:
