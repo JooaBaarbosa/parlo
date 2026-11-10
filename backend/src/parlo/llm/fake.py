@@ -91,6 +91,9 @@ class FakeLLM:
             raise LLMError(f"Scripted response is not a {schema.__name__}")
         return item, self._usage(model, system, messages, item.model_dump_json())
 
+    async def aclose(self) -> None:
+        pass
+
     @staticmethod
     def _check_messages(messages: list[ChatMessage]) -> None:
         # Mirrors the Anthropic Messages API: the first message must come from the user.

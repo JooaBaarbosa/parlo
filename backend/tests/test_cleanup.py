@@ -4,8 +4,8 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from parlo.auth.models import Visitor
-from parlo.jobs.cleanup import purge_expired_visitors
+from parlo.auth.models import LoginFailure, Visitor
+from parlo.jobs.cleanup import purge_expired_visitors, purge_old_login_failures
 from parlo.sessions import repository as repo
 from parlo.sessions.models import LLMUsage, Message, SessionRow
 
@@ -75,3 +75,16 @@ async def test_keeps_llm_usage_rows_after_purge(db: AsyncSession) -> None:
     assert len(rows) == 1
     assert rows[0].session_id is None
     assert rows[0].estimated_cost == Decimal("0.5")
+
+
+async def test_purges_login_failures_older_than_24h(db: AsyncSession) -> None:
+    db.add_all(
+        [
+            LoginFailure(ip="1.2.3.4", created_at=NOW - timedelta(hours=25)),
+            LoginFailure(ip="1.2.3.4", created_at=NOW - timedelta(hours=1)),
+        ]
+    )
+    await db.commit()
+
+    assert await purge_old_login_failures(db, NOW) == 1
+    assert await _count(db, LoginFailure) == 1
