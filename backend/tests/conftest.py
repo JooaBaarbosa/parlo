@@ -1,6 +1,6 @@
 import asyncio
 import os
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from decimal import Decimal
 
 import pytest
@@ -13,7 +13,7 @@ from testcontainers.community.postgres import PostgresContainer
 
 from parlo.app import create_app
 from parlo.config import ModelPrice, Settings
-from parlo.db import Base, make_engine, make_session_factory
+from parlo.db import make_engine, make_session_factory
 
 
 @pytest.fixture(scope="session")
@@ -59,16 +59,32 @@ async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
     await eng.dispose()
 
 
+async def _truncate_all(engine: AsyncEngine) -> None:
+    """Empty every real table in the public schema, whether or not its model was imported."""
+    async with engine.begin() as conn:
+        result = await conn.execute(
+            text(
+                "SELECT tablename FROM pg_tables "
+                "WHERE schemaname = 'public' AND tablename <> 'alembic_version'"
+            )
+        )
+        tables = [row[0] for row in result]
+        if tables:
+            names = ", ".join(f'"{name}"' for name in tables)
+            await conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture
+def truncate_all() -> Callable[[AsyncEngine], Awaitable[None]]:
+    return _truncate_all
+
+
 @pytest.fixture
 async def db(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
     factory = make_session_factory(engine)
     async with factory() as session:
         yield session
-    tables = [t.name for t in Base.metadata.sorted_tables if t.name != "alembic_version"]
-    if tables:
-        names = ", ".join(f'"{name}"' for name in tables)
-        async with engine.begin() as conn:
-            await conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
+    await _truncate_all(engine)
 
 
 @pytest.fixture
