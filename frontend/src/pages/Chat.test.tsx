@@ -9,10 +9,14 @@ import Chat from "./Chat"
 const getMock = vi.fn()
 const postMock = vi.fn()
 const streamMock = vi.fn()
+let meKind = "owner"
 
 vi.mock("../api/client", async (orig) => ({
   ...(await orig<typeof import("../api/client")>()),
-  api: { get: (...a: unknown[]) => getMock(...a), post: (...a: unknown[]) => postMock(...a) },
+  api: {
+    get: (path: string) => (path === "/api/auth/me" ? Promise.resolve({ kind: meKind }) : getMock(path)),
+    post: (...a: unknown[]) => postMock(...a),
+  },
 }))
 vi.mock("../api/sse", () => ({ streamEvents: (...a: unknown[]) => streamMock(...a) }))
 
@@ -40,6 +44,7 @@ function renderChat() {
       <Routes>
         <Route path="/sessions/:id" element={<Chat />} />
         <Route path="/sessions/:id/report" element={<p>Relatório</p>} />
+        <Route path="/" element={<p>Página inicial</p>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -52,6 +57,7 @@ async function sendHi() {
 }
 
 beforeEach(() => {
+  meKind = "owner"
   getMock.mockReset()
   postMock.mockReset()
   streamMock.mockReset()
@@ -174,5 +180,52 @@ describe("Chat", () => {
     )
     renderChat()
     expect(await screen.findByRole("button", { name: "Tentar de novo" })).toBeInTheDocument()
+  })
+
+  it("identifies the demo for a visitor", async () => {
+    meKind = "visitor"
+    getMock.mockResolvedValue(session({ turn_limit: 8 }))
+    renderChat()
+    expect(await screen.findByText("Demo: 1 sessão, até 8 turnos. Os dados são apagados em 24 horas.")).toBeInTheDocument()
+  })
+
+  it("shows no demo notice for the owner", async () => {
+    getMock.mockResolvedValue(session())
+    renderChat()
+    await screen.findByText("Hello!")
+    expect(screen.queryByText(/Demo: 1 sessão/)).not.toBeInTheDocument()
+  })
+
+  it("hints how to start when the chat is empty", async () => {
+    getMock.mockResolvedValue(session({ messages: [] }))
+    renderChat()
+    expect(await screen.findByText("Comece a conversa em inglês.")).toBeInTheDocument()
+  })
+
+  it("redirects home when loading the session returns 401", async () => {
+    getMock.mockRejectedValue(new ApiError(401))
+    renderChat()
+    expect(await screen.findByText("Página inicial")).toBeInTheDocument()
+  })
+
+  it("redirects home when a turn returns 401", async () => {
+    getMock.mockResolvedValue(session())
+    streamMock.mockImplementation(() => {
+      throw new ApiError(401)
+    })
+    renderChat()
+    await sendHi()
+    expect(await screen.findByText("Página inicial")).toBeInTheDocument()
+  })
+
+  it("explains the demo session limit", async () => {
+    meKind = "visitor"
+    getMock.mockResolvedValue(session())
+    streamMock.mockImplementation(() => {
+      throw new ApiError(429, "demo_session_limit")
+    })
+    renderChat()
+    await sendHi()
+    expect(await screen.findByText("A demo atingiu o limite desta sessão.")).toBeInTheDocument()
   })
 })

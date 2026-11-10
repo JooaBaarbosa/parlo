@@ -1,5 +1,6 @@
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom"
 import Footer from "./components/Footer"
+import TopNav from "./components/TopNav"
 import Chat from "./pages/Chat"
 import History from "./pages/History"
 import Home from "./pages/Home"
@@ -19,6 +20,7 @@ export default function App() {
             <img src="/favicon.svg" alt="" width="28" height="28" />
             Parlo
           </Link>
+          <TopNav />
         </header>
         <main className="page">
           <Routes>

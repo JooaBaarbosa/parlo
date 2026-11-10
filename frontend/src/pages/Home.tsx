@@ -1,7 +1,8 @@
 import { useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
-import { Loader2, LogIn, MessageSquareText } from "lucide-react"
+import { History, Loader2, LogIn, MessageSquareText } from "lucide-react"
 import { api, ApiError } from "../api/client"
+import { useMe } from "../api/useMe"
 
 const DEMO_ERRORS: Record<string, string> = {
   demo_rate_limited: "Você já usou a demo hoje neste endereço. Tente novamente amanhã.",
@@ -10,6 +11,7 @@ const DEMO_ERRORS: Record<string, string> = {
 
 export default function Home() {
   const navigate = useNavigate()
+  const me = useMe()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -35,14 +37,28 @@ export default function Home() {
           Você conversa, o tutor corrige e cada sessão traz seis palavras para você usar.
         </p>
         <div className="actions">
-          <button type="button" className="btn" onClick={startDemo} disabled={pending}>
-            {pending ? <Loader2 size={18} aria-hidden="true" /> : <MessageSquareText size={18} aria-hidden="true" />}
-            Experimentar a demo
-          </button>
-          <Link to="/login" className="btn btn-secondary">
-            <LogIn size={18} aria-hidden="true" />
-            Entrar
-          </Link>
+          {me?.kind === "owner" ? (
+            // Starting the demo would replace the owner's cookie with a visitor one.
+            <Link to="/history" className="btn">
+              <History size={18} aria-hidden="true" />
+              Ir para o histórico
+            </Link>
+          ) : (
+            <>
+              <button type="button" className="btn" onClick={startDemo} disabled={pending || me === undefined}>
+                {pending ? (
+                  <Loader2 size={18} aria-hidden="true" />
+                ) : (
+                  <MessageSquareText size={18} aria-hidden="true" />
+                )}
+                Experimentar a demo
+              </button>
+              <Link to="/login" className="btn btn-secondary">
+                <LogIn size={18} aria-hidden="true" />
+                Entrar
+              </Link>
+            </>
+          )}
         </div>
         {error && (
           <p className="error" role="alert">
