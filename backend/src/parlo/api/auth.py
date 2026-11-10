@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from typing import Annotated
 
@@ -49,17 +50,25 @@ async def login(body: LoginIn, response: Response, settings: SettingsDep) -> Non
     username_ok = body.username == settings.owner_username
     # Always run one argon2 verification so a wrong username costs the same as a wrong password.
     if username_ok and settings.owner_password_hash:
-        password_ok = verify_password(body.password, settings.owner_password_hash)
+        password_ok = await asyncio.to_thread(
+            verify_password, body.password, settings.owner_password_hash
+        )
     else:
-        password_ok = verify_against_dummy(body.password)
+        password_ok = await asyncio.to_thread(verify_against_dummy, body.password)
     if not (username_ok and password_ok):
-        raise HTTPException(status_code=401, detail="Usuario ou senha invalidos")
+        raise HTTPException(status_code=401, detail="Usuário ou senha inválidos")
     _set_cookie(response, settings, make_owner_token(settings.secret_key), "owner")
 
 
 @router.post("/api/auth/logout", status_code=204)
-async def logout(response: Response) -> None:
-    response.delete_cookie(COOKIE_NAME, path="/")
+async def logout(response: Response, settings: SettingsDep) -> None:
+    response.delete_cookie(
+        COOKIE_NAME,
+        path="/",
+        secure=settings.cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
 
 
 @router.get("/api/auth/me")
