@@ -17,7 +17,8 @@ interface ChatMessage {
 }
 
 const SEND_ERRORS: Record<string, string> = {
-  turn_in_progress: "Já existe uma resposta em andamento. Use Tentar de novo.",
+  turn_in_progress: "Já existe uma resposta pendente. Use Tentar de novo.",
+  nothing_to_retry: "Não há resposta pendente para repetir.",
   demo_budget_exhausted: "A demo atingiu o limite de uso de hoje. Tente novamente amanhã.",
   session_finished: "Esta sessão já foi encerrada.",
 }
@@ -34,33 +35,39 @@ export default function Chat() {
   const [failed, setFailed] = useState(false)
   const abortRef = useRef<AbortController | null>(null)
 
+  const apply = useCallback(
+    (data: SessionDetail) => {
+    if (data.status === "finished") {
+      navigate(`/sessions/${id}/report`, { replace: true })
+      return
+    }
+    const byMessage = new Map(data.analyses.map((a) => [a.message_id, a]))
+    setSession(data)
+    setMessages(
+      data.messages.map((m) => ({
+        key: `m${m.id}`,
+        role: m.role,
+        content: m.content,
+        analysis: byMessage.get(m.id),
+      })),
+    )
+    },
+    [id, navigate],
+  )
+
+  const load = useCallback(() => api.get<SessionDetail>(`/api/sessions/${id}`).then(apply), [id, apply])
+
   useEffect(() => {
     let active = true
     api
       .get<SessionDetail>(`/api/sessions/${id}`)
-      .then((data) => {
-        if (!active) return
-        if (data.status === "finished") {
-          navigate(`/sessions/${id}/report`, { replace: true })
-          return
-        }
-        const byMessage = new Map(data.analyses.map((a) => [a.message_id, a]))
-        setSession(data)
-        setMessages(
-          data.messages.map((m) => ({
-            key: `m${m.id}`,
-            role: m.role,
-            content: m.content,
-            analysis: byMessage.get(m.id),
-          })),
-        )
-      })
+      .then((data) => active && apply(data))
       .catch(() => active && setError("Não foi possível carregar a sessão."))
     return () => {
       active = false
       abortRef.current?.abort()
     }
-  }, [id, navigate])
+  }, [id, apply])
 
   const isInterview = session?.scenario.type === "interview"
   const turn = messages.filter((m) => m.role === "user").length
@@ -76,7 +83,7 @@ export default function Chat() {
   }, [messages, isInterview])
 
   const run = useCallback(
-    async (path: string, body: unknown) => {
+    async (path: string, body: unknown, optimistic?: { key: string; text: string }) => {
       const controller = new AbortController()
       abortRef.current = controller
       setBusy(true)
@@ -111,21 +118,38 @@ export default function Chat() {
       } catch (e) {
         if (controller.signal.aborted) return
         setDraft(null)
-        const code = e instanceof ApiError ? e.code : undefined
-        if (code === "turn_in_progress" || !(e instanceof ApiError)) setFailed(true)
-        setError((code && SEND_ERRORS[code]) || "Não foi possível enviar a mensagem. Tente novamente.")
+        if (e instanceof ApiError) {
+          // streamEvents only throws ApiError before streaming starts: the server saved nothing new.
+          if (optimistic) {
+            setMessages((prev) => prev.filter((m) => m.key !== optimistic.key))
+            setText(optimistic.text)
+          }
+          if (e.code === "session_finished") {
+            navigate(`/sessions/${id}/report`)
+            return
+          }
+          if (e.code === "turn_in_progress" || e.code === "nothing_to_retry") {
+            setText("")
+            await load().catch(() => undefined)
+          }
+          setError((e.code && SEND_ERRORS[e.code]) || "Não foi possível enviar a mensagem. Tente novamente.")
+        } else {
+          setFailed(true)
+          setError("Não foi possível enviar a mensagem. Tente novamente.")
+        }
       }
       if (!controller.signal.aborted) setBusy(false)
     },
-    [id, navigate],
+    [id, navigate, load],
   )
 
   async function send() {
     const content = text.trim()
-    if (!content || busy) return
+    if (!content || busy || canRetry) return
     setText("")
-    setMessages((prev) => [...prev, { key: `local${prev.length}`, role: "user", content }])
-    await run(`/api/sessions/${id}/turns`, { text: content })
+    const key = `local${Date.now()}`
+    setMessages((prev) => [...prev, { key, role: "user", content }])
+    await run(`/api/sessions/${id}/turns`, { text: content }, { key, text: content })
   }
 
   async function retry() {
@@ -231,7 +255,7 @@ export default function Chat() {
               <span className="count">
                 {text.length}/{MAX_LENGTH}
               </span>
-              <button type="submit" className="btn" disabled={busy || !text.trim()}>
+              <button type="submit" className="btn" disabled={busy || canRetry || !text.trim()}>
                 {busy ? <Loader2 size={18} aria-hidden="true" /> : <Send size={18} aria-hidden="true" />}
                 Enviar
               </button>
