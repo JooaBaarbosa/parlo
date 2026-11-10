@@ -133,12 +133,18 @@ async def _ensure_budget(deps: TutorDeps, ctx: _TurnContext) -> None:
             await ensure_demo_budget(db, deps.settings)
 
 
-async def _record_usage(deps: TutorDeps, ctx: _TurnContext, usage: Usage) -> None:
+async def record_usage(
+    deps: TutorDeps, session_id: uuid.UUID, owner_kind: OwnerKind, usage: Usage
+) -> None:
     cost = estimate_cost(usage, deps.settings.model_prices)
     async with deps.session_factory() as db:
         await repo.record_usage(
-            db, session_id=ctx.session_id, owner_kind=ctx.owner_kind, usage=usage, cost=cost
+            db, session_id=session_id, owner_kind=owner_kind, usage=usage, cost=cost
         )
+
+
+async def _record_usage(deps: TutorDeps, ctx: _TurnContext, usage: Usage) -> None:
+    await record_usage(deps, ctx.session_id, ctx.owner_kind, usage)
 
 
 async def start_turn(
@@ -297,6 +303,9 @@ async def _retry_analysis_in_background(
 
 def demo_responder(schema: type[BaseModel], messages: list[ChatMessage]) -> BaseModel:
     """Deterministic structured answers for the `fake` provider (local demo and e2e)."""
+    # Imported here because the generator module imports this one.
+    from parlo.reports.generator import INTERVIEW_MARKER, InterviewAssessment, ReportFeedback
+
     if schema is TurnAnalysis:
         last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
         corrections = (
@@ -312,4 +321,21 @@ def demo_responder(schema: type[BaseModel], messages: list[ChatMessage]) -> Base
             else []
         )
         return TurnAnalysis(corrections=corrections, word_usage=[])
+    if schema is ReportFeedback:
+        interview = (
+            InterviewAssessment(
+                clarity="Suas respostas foram claras e fáceis de acompanhar.",
+                structure="Organize cada resposta em contexto, ação e resultado.",
+                vocabulary="O vocabulário foi adequado; tente variar os conectivos.",
+            )
+            if messages and INTERVIEW_MARKER in messages[0].content
+            else None
+        )
+        return ReportFeedback(
+            improvements=[
+                "Revise os tempos verbais nas frases mais longas.",
+                "Tente usar mais palavras-alvo em frases completas.",
+            ],
+            interview=interview,
+        )
     raise LLMError(f"demo_responder has no answer for {schema.__name__}")

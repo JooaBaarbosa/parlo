@@ -81,3 +81,26 @@ word_usage: classify every target word exactly once, using the word as written i
 "used_correctly" if the last message uses it (any inflection) correctly, "used_incorrectly" if it \
 uses it with a wrong meaning or form, "not_used" if it does not appear."""
     return SystemPrompt(stable=stable)
+
+
+def feedback_system(interview: bool) -> SystemPrompt:
+    if interview:
+        interview_part = (
+            "\n\ninterview: the learner just did a mock job interview. Assess clarity (were the "
+            "answers easy to understand), structure (did the answers have a clear shape, such as "
+            "context, action and result) and vocabulary (was the word choice precise and "
+            "professional). Write one or two short sentences for each."
+        )
+    else:
+        interview_part = "\n\ninterview: always null, because this was not an interview."
+    stable = (
+        "You write the final feedback for a Brazilian learner of English after a conversation "
+        "practice. You receive a summary of the session: the target words and how the learner "
+        "used them, the corrections found, and the learner's own messages.\n\n"
+        "improvements: 2 or 3 concrete, actionable points the learner should work on next, based "
+        "on the real mistakes and word usage in the summary. Write them in Brazilian Portuguese "
+        "(pt-BR), one short sentence each. Do not use dashes as punctuation."
+        f"{interview_part}\n\n"
+        "Write every text field in Brazilian Portuguese (pt-BR)."
+    )
+    return SystemPrompt(stable=stable)
