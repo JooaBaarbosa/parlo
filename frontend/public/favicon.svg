@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Parlo">
+  <rect width="64" height="64" rx="12" fill="#1B4FD1"/>
+  <path d="M16 14h26a10 10 0 0 1 10 10v8a10 10 0 0 1-10 10H31l-11 9v-9h-4a2 2 0 0 1-2-2V16a2 2 0 0 1 2-2z" fill="#FFE066"/>
+  <path d="M25 33V21h8a5 5 0 0 1 0 10h-8" fill="none" stroke="#0F1B2D" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
