@@ -6,9 +6,11 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+from parlo.auth import models as _auth_models  # noqa: F401  (registers tables on Base.metadata)
 from parlo.config import get_settings
 from parlo.db import Base
-from parlo.vocab import models as _models  # noqa: F401  (registers tables on Base.metadata)
+from parlo.sessions import models as _sessions_models  # noqa: F401
+from parlo.vocab import models as _models  # noqa: F401
 
 config = context.config
 target_metadata = Base.metadata
