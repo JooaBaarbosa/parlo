@@ -4,8 +4,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from parlo.api import scenarios as scenarios_api
 from parlo.config import Settings, get_settings
 from parlo.db import make_engine, make_session_factory
+from parlo.scenarios.loader import load_scenarios
 
 
 def create_app(settings: Settings | None = None, llm: object | None = None) -> FastAPI:
@@ -16,6 +18,7 @@ def create_app(settings: Settings | None = None, llm: object | None = None) -> F
         engine = make_engine(settings.database_url)
         app.state.engine = engine
         app.state.session_factory = make_session_factory(engine)
+        app.state.scenarios = load_scenarios(settings.scenarios_path, known_categories=None)
         try:
             yield
         finally:
@@ -31,6 +34,8 @@ def create_app(settings: Settings | None = None, llm: object | None = None) -> F
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    app.include_router(scenarios_api.router)
 
     @app.get("/api/health")
     async def health() -> dict[str, str]:

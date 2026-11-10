@@ -1,5 +1,6 @@
 from decimal import Decimal
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -35,6 +36,7 @@ class Settings(BaseSettings):
     trust_proxy: bool = False
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
     cookie_secure: bool = False
+    scenarios_path: Path = Path(__file__).resolve().parents[2] / "scenarios.yaml"
 
 
 @lru_cache
