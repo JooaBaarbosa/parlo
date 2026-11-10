@@ -34,9 +34,9 @@ class CaseScore:
 
 @dataclass(frozen=True)
 class Summary:
-    usage_accuracy: float
-    flag_recall: float
-    false_positive_rate: float
+    usage_accuracy: float | None
+    flag_recall: float | None
+    false_positive_rate: float | None
 
 
 def score_case(case: dict[str, Any], analysis: TurnAnalysis) -> CaseScore:
@@ -57,8 +57,9 @@ def score_case(case: dict[str, Any], analysis: TurnAnalysis) -> CaseScore:
     )
 
 
-def _ratio(num: int, den: int) -> float:
-    return num / den if den else 1.0
+def _ratio(num: int, den: int) -> float | None:
+    """None when there is nothing to score (rendered as n/a, never as 100%)."""
+    return num / den if den else None
 
 
 def summarize(scores: list[CaseScore]) -> Summary:
@@ -68,9 +69,7 @@ def summarize(scores: list[CaseScore]) -> Summary:
             sum(s.usage_correct for s in scores), sum(s.usage_total for s in scores)
         ),
         flag_recall=_ratio(sum(s.flag_hit for s in scores), sum(s.flag_total for s in scores)),
-        false_positive_rate=(
-            sum(1 for s in clean if s.false_positive) / len(clean) if clean else 0.0
-        ),
+        false_positive_rate=_ratio(sum(1 for s in clean if s.false_positive), len(clean)),
     )
 
 
@@ -93,8 +92,8 @@ async def run_case(llm: LLMClient, model: str, case: dict[str, Any]) -> TurnAnal
     return analysis
 
 
-def _pct(value: float) -> str:
-    return f"{value * 100:.0f}%"
+def _pct(value: float | None) -> str:
+    return "n/a" if value is None else f"{value * 100:.0f}%"
 
 
 async def main_async(model: str) -> None:

@@ -13,6 +13,13 @@ resposta do modelo com o esperado e reporta:
 
 É uma medição, não um gate: a execução sempre termina com código 0 (exceto se faltar a chave).
 
+## Regra de rótulo
+
+O `expected_usage` segue uma regra única: erro na forma, no tempo verbal, na concordância ou na
+preposição regida da própria palavra-alvo vale `used_incorrectly`; erro em outro ponto da frase
+vale `used_correctly` (a correção ainda deve aparecer em `must_flag`). Uma métrica sem casos
+pontuáveis aparece como `n/a`, nunca como 100%.
+
 ## Como rodar
 
 Exige `ANTHROPIC_API_KEY` no ambiente (a execução gasta créditos da API):
