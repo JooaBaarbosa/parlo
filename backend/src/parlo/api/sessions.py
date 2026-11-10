@@ -2,6 +2,7 @@ import asyncio
 import random
 import uuid
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -9,6 +10,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.types import Receive, Scope, Send
 
 from parlo.api.schemas import (
     AnalysisOut,
@@ -28,6 +30,7 @@ from parlo.reports.generator import Report, finish_and_report
 from parlo.scenarios.loader import Scenario
 from parlo.sessions import repository as repo
 from parlo.sessions.models import SessionRow
+from parlo.sessions.turn_lock import TurnLock, try_turn_lock
 from parlo.tutor.engine import (
     AnalysisReady,
     SessionFinished,
@@ -43,6 +46,8 @@ from parlo.tutor.engine import (
 from parlo.vocab.selection import pick_target_words
 
 router = APIRouter()
+
+_SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
 DbDep = Annotated[AsyncSession, Depends(get_db)]
 ActorDep = Annotated[Actor, Depends(get_actor)]
@@ -66,11 +71,15 @@ def _deps(request: Request) -> TutorDeps:
     return deps
 
 
+def _turn_limit(session: SessionRow) -> int:
+    if session.owner_kind == "visitor":
+        return TurnLimits.DEMO_MAX_TURNS
+    return TurnLimits.OWNER_MAX_TURNS
+
+
 def _session_out(request: Request, session: SessionRow) -> SessionOut:
     scenario = _scenarios(request)[session.scenario_id]
-    limit = (
-        TurnLimits.DEMO_MAX_TURNS if session.owner_kind == "visitor" else TurnLimits.OWNER_MAX_TURNS
-    )
+    limit = _turn_limit(session)
     return SessionOut.model_validate(
         {
             "id": session.id,
@@ -231,46 +240,92 @@ async def _stream(
             await aclose()
 
 
+class _LockedStreamingResponse(StreamingResponse):
+    """Releases the session's turn lock once the response ends, however it ends."""
+
+    def __init__(self, content: AsyncIterator[str], lock: TurnLock) -> None:
+        super().__init__(content, media_type="text/event-stream", headers=_SSE_HEADERS)
+        self._lock = lock
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._lock.release()
+
+
 async def _sse_response(
-    events: AsyncIterator[TurnEvent], session: SessionRow, deps: TutorDeps
+    events: AsyncIterator[TurnEvent], session: SessionRow, deps: TutorDeps, lock: TurnLock
 ) -> StreamingResponse:
-    """Pull the first event before responding so budget/conflict errors become real HTTP errors."""
-    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    """Pull the first event before responding so budget/conflict errors become real HTTP errors.
+    Call inside `_release_on_error(lock)`; a returned stream owns the lock from then on."""
     try:
         first = await anext(events)
     except StopAsyncIteration:
-        return StreamingResponse(iter(()), media_type="text/event-stream", headers=headers)
+        await lock.release()
+        return StreamingResponse(iter(()), media_type="text/event-stream", headers=_SSE_HEADERS)
     except IntegrityError:
         raise _conflict("turn_in_progress") from None
-    return StreamingResponse(
-        _stream(events, first, session, deps), media_type="text/event-stream", headers=headers
-    )
+    return _LockedStreamingResponse(_stream(events, first, session, deps), lock)
+
+
+@asynccontextmanager
+async def _release_on_error(lock: TurnLock) -> AsyncIterator[None]:
+    try:
+        yield
+    except BaseException:
+        await lock.release()
+        raise
+
+
+async def _locked_session(
+    request: Request, db: AsyncSession, actor: Actor, session_id: uuid.UUID
+) -> tuple[SessionRow, TurnLock]:
+    """Owned, active session reloaded under its turn lock. 409 turn_in_progress when another
+    turn or retry of the same session holds the lock."""
+    await _owned_session(db, actor, session_id)
+    lock = await try_turn_lock(request.app.state.engine, session_id)
+    if lock is None:
+        raise _conflict("turn_in_progress")
+    async with _release_on_error(lock):
+        session = await repo.get_session(db, session_id)
+        if session is None:
+            raise _not_found()
+        if session.status == "finished":
+            raise _conflict("session_finished")
+    return session, lock
 
 
 @router.post("/api/sessions/{session_id}/turns")
 async def post_turn(
     session_id: uuid.UUID, body: TurnIn, request: Request, db: DbDep, actor: ActorDep
 ) -> StreamingResponse:
-    session = await _owned_session(db, actor, session_id)
-    if session.status == "finished":
-        raise _conflict("session_finished")
-    last = await repo.last_message(db, session.id)
-    if last is not None and last.role == "user":
-        raise _conflict("turn_in_progress")
+    session, lock = await _locked_session(request, db, actor, session_id)
     deps = _deps(request)
-    return await _sse_response(start_turn(deps, session, body.text), session, deps)
+    async with _release_on_error(lock):
+        last = await repo.last_message(db, session.id)
+        if last is not None and last.role == "user":
+            raise _conflict("turn_in_progress")
+        if await repo.count_user_turns(db, session.id) >= _turn_limit(session):
+            await finish_and_report(deps, session.id)
+            raise _conflict("session_finished")
+        # Give the request's connection back to the pool before the long-lived stream.
+        await db.close()
+        return await _sse_response(start_turn(deps, session, body.text), session, deps, lock)
 
 
 @router.post("/api/sessions/{session_id}/turns/retry")
 async def retry_turn(
     session_id: uuid.UUID, request: Request, db: DbDep, actor: ActorDep
 ) -> StreamingResponse:
-    session = await _owned_session(db, actor, session_id)
-    last = await repo.last_message(db, session.id)
-    if last is None or last.role != "user":
-        raise _conflict("nothing_to_retry")
+    session, lock = await _locked_session(request, db, actor, session_id)
     deps = _deps(request)
-    return await _sse_response(retry_reply(deps, session), session, deps)
+    async with _release_on_error(lock):
+        last = await repo.last_message(db, session.id)
+        if last is None or last.role != "user":
+            raise _conflict("nothing_to_retry")
+        await db.close()
+        return await _sse_response(retry_reply(deps, session), session, deps, lock)
 
 
 @router.post("/api/sessions/{session_id}/finish")

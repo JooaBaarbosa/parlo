@@ -3,12 +3,13 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from parlo.auth.models import Visitor
 from parlo.llm.base import Usage
 from parlo.sessions import repository as repo
 from parlo.sessions.models import LLMUsage, Message, SessionRow, WordProgress
+from parlo.sessions.turn_lock import try_turn_lock
 from parlo.vocab.models import Word
 
 
@@ -231,3 +232,20 @@ async def test_deleting_visitor_cascades_to_sessions_and_messages(db: AsyncSessi
     row = (await db.execute(select(LLMUsage))).scalar_one()
     assert row.session_id is None
     assert await repo.demo_spend_since(db, datetime.now(UTC) - timedelta(hours=1)) == Decimal("0.5")
+
+
+async def test_turn_lock_is_exclusive_per_session_until_released(engine: AsyncEngine) -> None:
+    sid, other = uuid.uuid4(), uuid.uuid4()
+
+    first = await try_turn_lock(engine, sid)
+    assert first is not None
+    assert await try_turn_lock(engine, sid) is None
+    other_lock = await try_turn_lock(engine, other)
+    assert other_lock is not None
+
+    await first.release()
+    await first.release()  # idempotent
+    again = await try_turn_lock(engine, sid)
+    assert again is not None
+    await again.release()
+    await other_lock.release()

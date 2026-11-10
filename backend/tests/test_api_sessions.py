@@ -1,24 +1,27 @@
+import asyncio
 import json
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack
 from decimal import Decimal
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from parlo.app import create_app
 from parlo.auth.passwords import hash_password
 from parlo.config import Settings
-from parlo.llm.base import LLMError
+from parlo.llm.base import LLMError, StreamDone, TextDelta
 from parlo.llm.fake import FakeLLM
 from parlo.scenarios.loader import Scenario
 from parlo.sessions import repository as repo
 from parlo.sessions.models import LLMUsage
 from parlo.tutor.engine import demo_responder
+from parlo.tutor.spend import DEMO_MAX_LLM_CALLS_PER_SESSION
 from parlo.vocab.models import Word
 
 PASSWORD = "correct horse battery staple"
@@ -336,3 +339,165 @@ async def test_unauthenticated_401(env: Env) -> None:
     ]
 
     assert [r.status_code for r in responses] == [401] * 5
+
+
+@pytest.mark.usefixtures("words")
+async def test_visitor_session_call_cap_returns_http_429(env: Env, db: AsyncSession) -> None:
+    c = await visitor(env)
+    sid = await new_session(c)
+    db.add_all(
+        LLMUsage(
+            session_id=uuid.UUID(sid),
+            owner_kind="visitor",
+            model="claude-haiku-5-5",
+            input_tokens=1,
+            output_tokens=1,
+            estimated_cost=Decimal(0),
+        )
+        for _ in range(DEMO_MAX_LLM_CALLS_PER_SESSION)
+    )
+    await db.commit()
+
+    r = await c.post(f"/api/sessions/{sid}/turns", json={"text": "hi"})
+
+    assert r.status_code == 429
+    assert r.json() == {"detail": {"code": "demo_session_limit"}}
+    assert (await c.get(f"/api/sessions/{sid}")).json()["messages"] == []
+    assert env.llm.calls == []
+
+
+@pytest.mark.usefixtures("words")
+async def test_turn_at_limit_finishes_session_without_calling_tutor(
+    env: Env, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("parlo.tutor.engine.TurnLimits.OWNER_MAX_TURNS", 1)
+    c = await owner(env)
+    sid = await new_session(c)
+    await repo.add_message(db, uuid.UUID(sid), "user", "hello")
+    await repo.add_message(db, uuid.UUID(sid), "tutor", "hi there")
+
+    r = await c.post(f"/api/sessions/{sid}/turns", json={"text": "one more"})
+
+    assert r.status_code == 409
+    assert r.json() == {"detail": {"code": "session_finished"}}
+    assert (await c.get(f"/api/sessions/{sid}")).json()["status"] == "finished"
+    assert (await c.get(f"/api/sessions/{sid}/report")).status_code == 200
+    assert [call["method"] for call in env.llm.calls] == ["structured"]  # report feedback only
+
+
+@pytest.mark.usefixtures("words")
+async def test_retry_rejected_on_finished_session(env: Env, db: AsyncSession) -> None:
+    c = await owner(env)
+    sid = await new_session(c)
+    await repo.add_message(db, uuid.UUID(sid), "user", "hello")
+    await repo.finish_session(db, uuid.UUID(sid), {})
+
+    r = await c.post(f"/api/sessions/{sid}/turns/retry")
+
+    assert r.status_code == 409
+    assert r.json() == {"detail": {"code": "session_finished"}}
+    assert env.llm.calls == []
+
+
+class GatedLLM(FakeLLM):
+    """Blocks every reply stream until `gate` is set; `started` fires when one begins."""
+
+    def __init__(self) -> None:
+        super().__init__(responder=demo_responder)
+        self.started = asyncio.Event()
+        self.gate = asyncio.Event()
+
+    async def stream_text(self, **kwargs: Any) -> AsyncIterator[TextDelta | StreamDone]:
+        self.started.set()
+        await self.gate.wait()
+        async for chunk in super().stream_text(**kwargs):
+            yield chunk
+
+
+@pytest.mark.usefixtures("words")
+async def test_concurrent_retries_only_one_proceeds(
+    settings: Settings, engine: AsyncEngine, db: AsyncSession
+) -> None:
+    llm = GatedLLM()
+    app = create_app(
+        settings.model_copy(update={"owner_password_hash": hash_password(PASSWORD)}), llm
+    )
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            login = await c.post(
+                "/api/auth/login", json={"username": "owner", "password": PASSWORD}
+            )
+            assert login.status_code == 204
+            sid = await new_session(c)
+            await repo.add_message(db, uuid.UUID(sid), "user", "hello")
+
+            first = asyncio.create_task(c.post(f"/api/sessions/{sid}/turns/retry"))
+            await llm.started.wait()
+            try:
+                second = await asyncio.wait_for(c.post(f"/api/sessions/{sid}/turns/retry"), 5)
+                turn = await asyncio.wait_for(
+                    c.post(f"/api/sessions/{sid}/turns", json={"text": "again"}), 5
+                )
+            finally:
+                llm.gate.set()
+            done = await first
+
+            assert second.status_code == 409
+            assert second.json() == {"detail": {"code": "turn_in_progress"}}
+            assert turn.status_code == 409
+            assert done.status_code == 200
+            assert [n for n, _ in parse_sse(done)][-1] == "tutor_done"
+            assert [call["method"] for call in llm.calls] == ["stream_text"]
+            # The lock is released once the stream ends.
+            assert (
+                await c.post(f"/api/sessions/{sid}/turns", json={"text": "next"})
+            ).status_code == 200
+
+
+class SpySession(AsyncSession):
+    instances: list[SpySession] = []
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.closed = False
+        SpySession.instances.append(self)
+
+    async def close(self) -> None:
+        self.closed = True
+        await super().close()
+
+
+@pytest.mark.usefixtures("words")
+async def test_request_db_session_closed_before_tutor_streams(
+    settings: Settings, engine: AsyncEngine
+) -> None:
+    open_during_stream: list[int] = []
+
+    class ProbeLLM(FakeLLM):
+        async def stream_text(self, **kwargs: Any) -> AsyncIterator[TextDelta | StreamDone]:
+            open_during_stream.append(sum(1 for s in SpySession.instances if not s.closed))
+            async for chunk in super().stream_text(**kwargs):
+                yield chunk
+
+    llm = ProbeLLM(responder=demo_responder)
+    app = create_app(
+        settings.model_copy(update={"owner_password_hash": hash_password(PASSWORD)}), llm
+    )
+    async with app.router.lifespan_context(app):
+        # Only request-scoped sessions (get_db) come from the spy; the engine keeps its own.
+        app.state.session_factory = async_sessionmaker(
+            app.state.engine, class_=SpySession, expire_on_commit=False
+        )
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            login = await c.post(
+                "/api/auth/login", json={"username": "owner", "password": PASSWORD}
+            )
+            assert login.status_code == 204
+            sid = await new_session(c)
+            SpySession.instances.clear()
+
+            turn = await c.post(f"/api/sessions/{sid}/turns", json={"text": "hello"})
+
+    assert turn.status_code == 200
+    assert SpySession.instances  # the turn request did use a request session
+    assert open_during_stream == [0]
