@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SessionDetail, TurnEvent } from "../api/types"
+import { ApiError } from "../api/client"
 import Chat from "./Chat"
 
 const getMock = vi.fn()
@@ -106,9 +107,41 @@ describe("Chat", () => {
     )
     renderChat()
     await sendHi()
-    await waitFor(() => expect(streamMock).toHaveBeenCalled())
+    await waitFor(() => expect(screen.getByRole("button", { name: "Enviar" })).toBeDisabled())
+    await waitFor(() => expect(screen.getAllByText("Tutor").length).toBe(2))
+    expect(screen.queryByText("usada corretamente")).not.toBeInTheDocument()
     expect(screen.getByText("Modo entrevista: as correções aparecem no relatório final.")).toBeInTheDocument()
     expect(screen.queryByText("was late")).not.toBeInTheDocument()
+  })
+
+  it("restores text and shows no phantom message on 429 budget", async () => {
+    getMock.mockResolvedValue(session())
+    streamMock.mockImplementation(() => {
+      throw new ApiError(429, "demo_budget_exhausted")
+    })
+    renderChat()
+    await sendHi()
+    expect(await screen.findByText(/limite de uso de hoje/)).toBeInTheDocument()
+    expect(screen.queryByText("I am late", { selector: ".bubble" })).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Sua mensagem em inglês")).toHaveValue("I am late")
+    expect(screen.queryByRole("button", { name: "Tentar de novo" })).not.toBeInTheDocument()
+    expect(screen.getByText(/Turno 0 de 30/)).toBeInTheDocument()
+  })
+
+  it("resyncs from GET on turn_in_progress without duplicating", async () => {
+    const saved = [
+      { id: 1, role: "tutor", content: "Hello!" },
+      { id: 2, role: "user", content: "I am late" },
+    ]
+    getMock.mockResolvedValueOnce(session()).mockResolvedValue(session({ messages: saved }))
+    streamMock.mockImplementation(() => {
+      throw new ApiError(409, "turn_in_progress")
+    })
+    renderChat()
+    await sendHi()
+    expect(await screen.findByRole("button", { name: "Tentar de novo" })).toBeInTheDocument()
+    expect(screen.getAllByText("I am late", { selector: ".bubble" })).toHaveLength(1)
+    expect(screen.getByText(/Turno 1 de 30/)).toBeInTheDocument()
   })
 
   it("disables send while turn in progress", async () => {
