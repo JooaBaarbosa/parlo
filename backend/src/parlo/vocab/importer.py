@@ -25,9 +25,16 @@ def _row_to_values(row: dict[str, str]) -> dict[str, Any]:
 
 
 async def import_words(db: AsyncSession, csv_path: Path) -> int:
-    """Upsert every CSV row into `words` by `word`. Returns the number of rows processed."""
+    """Upsert CSV rows into `words` by `word`; duplicate words in the file keep the last row.
+
+    Returns the number of unique words processed.
+    """
     with csv_path.open(encoding="utf-8", newline="") as f:
         values = [_row_to_values(row) for row in csv.DictReader(f)]
+
+    # Collapse duplicate keys across the whole file (last row wins): Postgres rejects an
+    # ON CONFLICT DO UPDATE that touches the same row twice.
+    values = list({v["word"]: v for v in values}.values())
 
     for start in range(0, len(values), _BATCH):
         chunk = values[start : start + _BATCH]
