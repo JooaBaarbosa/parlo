@@ -1,7 +1,9 @@
 import { BrowserRouter, Link, Route, Routes } from "react-router-dom"
 import Footer from "./components/Footer"
+import Chat from "./pages/Chat"
 import Home from "./pages/Home"
 import Login from "./pages/Login"
+import NewSession from "./pages/NewSession"
 import NotFound from "./pages/NotFound"
 import Placeholder from "./pages/Placeholder"
 import Privacy from "./pages/Privacy"
@@ -21,8 +23,8 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/login" element={<Login />} />
-            <Route path="/sessions/new" element={<Placeholder title="Nova sessão" />} />
-            <Route path="/sessions/:id" element={<Placeholder title="Conversa" />} />
+            <Route path="/sessions/new" element={<NewSession />} />
+            <Route path="/sessions/:id" element={<Chat />} />
             <Route path="/sessions/:id/report" element={<Placeholder title="Relatório" />} />
             <Route path="/history" element={<Placeholder title="Histórico" />} />
             <Route path="/privacidade" element={<Privacy />} />
