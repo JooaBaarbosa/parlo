@@ -31,6 +31,35 @@ services:
       db:
         condition: service_healthy
 
+  # Backend para o e2e local (provider fake, banco parlo_test). Uso: docker compose --profile e2e up -d api
+  api:
+    profiles: ["e2e"]
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    working_dir: /app
+    volumes:
+      - ./backend:/app
+      - backend-venv:/opt/venv
+    ports:
+      - "8000:8000"
+    environment:
+      UV_PROJECT_ENVIRONMENT: /opt/venv
+      PARLO_DATABASE_URL: postgresql+asyncpg://parlo:parlo@db:5432/parlo_test
+      PARLO_LLM_PROVIDER: fake
+      PARLO_SECRET_KEY: e2e-secret-key-not-for-production-0123456789
+      PARLO_TRUST_PROXY: "true"
+      PARLO_COOKIE_SECURE: "false"
+      PARLO_CORS_ORIGINS: '["http://localhost:4173"]'
+      PARLO_MODEL_PRICES: '{"claude-sonnet-5-5":{"input":"1","output":"5","cache_read":"0.1","cache_write":"1.25"},"claude-haiku-5-5":{"input":"1","output":"5","cache_read":"0.1","cache_write":"1.25"}}'
+    command: >-
+      sh -c "uv run alembic upgrade head
+      && uv run parlo import-words tests/data/e2e_words.csv
+      && uv run uvicorn parlo.app:create_app --factory --host 0.0.0.0 --port 8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   parlo-pgdata:
   backend-venv:
