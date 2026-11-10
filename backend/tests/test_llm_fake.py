@@ -78,3 +78,13 @@ async def test_fake_structured_raises_scripted_exception() -> None:
         await llm.structured(
             model="m", system=SYSTEM, messages=MESSAGES, schema=Answer, max_tokens=50
         )
+
+
+async def test_fake_rejects_history_not_starting_with_user() -> None:
+    llm = FakeLLM(structured_responses=[Answer(text="x")])
+    bad = [ChatMessage(role="assistant", content="Hi"), ChatMessage(role="user", content="Yo")]
+    with pytest.raises(LLMError, match="First message must be user"):
+        async for _ in llm.stream_text(model="m", system=SYSTEM, messages=bad, max_tokens=10):
+            pass
+    with pytest.raises(LLMError, match="First message must be user"):
+        await llm.structured(model="m", system=SYSTEM, messages=bad, schema=Answer, max_tokens=10)

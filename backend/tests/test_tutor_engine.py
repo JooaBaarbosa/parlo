@@ -1,5 +1,7 @@
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from fastapi import HTTPException
@@ -115,7 +117,6 @@ async def _session(
         level="beginner",
         word_ids=[w.id for w in words],
     )
-    await repo.add_message(db, created.id, "tutor", "Welcome! How can I help you?")
     loaded = await repo.get_session(db, created.id)
     assert loaded is not None
     return loaded
@@ -150,15 +151,15 @@ async def test_practice_turn_emits_deltas_done_and_analysis(
     assert not any(isinstance(e, SessionFinished | TurnFailed) for e in events)
 
     messages = await _messages(db, session)
-    assert [m.role for m in messages] == ["tutor", "user", "tutor"]
-    assert messages[1].content == "I is need a ticket"
-    assert messages[2].content == "Sure, here is your ticket."
+    assert [m.role for m in messages] == ["user", "tutor"]
+    assert messages[0].content == "I is need a ticket"
+    assert messages[1].content == "Sure, here is your ticket."
     done = events[done_index]
-    assert isinstance(done, TutorDone) and done.message_id == messages[2].id
-    assert ready[0].message_id == messages[1].id
+    assert isinstance(done, TutorDone) and done.message_id == messages[1].id
+    assert ready[0].message_id == messages[0].id
 
     saved = (await db.execute(select(Analysis))).scalar_one()
-    assert saved.message_id == messages[1].id
+    assert saved.message_id == messages[0].id
     assert saved.status == "ok"
     ticket = next(w for w in session.words if w.word == "ticket")
     luggage = next(w for w in session.words if w.word == "luggage")
@@ -201,8 +202,8 @@ async def test_reply_failure_keeps_user_message_and_emits_reply_failed(
     ready = [e for e in events if isinstance(e, AnalysisReady)]
     assert len(ready) == 1 and ready[0].status == "ok"
     messages = await _messages(db, session)
-    assert [m.role for m in messages] == ["tutor", "user"]
-    assert messages[1].content == "Hello there"
+    assert [m.role for m in messages] == ["user"]
+    assert messages[0].content == "Hello there"
 
 
 async def test_stream_interrupted_discards_partial_reply(
@@ -221,7 +222,7 @@ async def test_stream_interrupted_discards_partial_reply(
     assert len([e for e in events if isinstance(e, TutorDelta)]) == 2
     assert TurnFailed(code="reply_failed") in events
     messages = await _messages(db, session)
-    assert [m.role for m in messages] == ["tutor", "user"]
+    assert [m.role for m in messages] == ["user"]
 
 
 async def test_client_disconnect_saves_nothing_partial_but_keeps_analysis(
@@ -238,7 +239,7 @@ async def test_client_disconnect_saves_nothing_partial_but_keeps_analysis(
     await deps.drain()
 
     messages = await _messages(db, session)
-    assert [m.role for m in messages] == ["tutor", "user"]
+    assert [m.role for m in messages] == ["user"]
     saved = (await db.execute(select(Analysis))).scalar_one()
     assert saved.status == "ok"
 
@@ -360,7 +361,7 @@ async def test_demo_turn_refused_when_budget_exhausted(
 
     assert llm.calls == []
     messages = await _messages(db, session)
-    assert [m.content for m in messages] == ["Welcome! How can I help you?", "Hi", "Hello!"]
+    assert [m.content for m in messages] == ["Hi", "Hello!"]
 
 
 async def test_session_finished_emitted_at_demo_limit(
@@ -398,29 +399,65 @@ async def test_retry_reply_regenerates_without_new_user_message(
     assert [c["method"] for c in llm.calls] == ["stream_text"]
     assert llm.calls[0]["messages"][-1].content == "Hello there"
     messages = await _messages(db, session)
-    assert [m.role for m in messages] == ["tutor", "user", "tutor"]
+    assert [m.role for m in messages] == ["user", "tutor"]
     assert messages[-1].content == "Welcome back."
 
 
 async def test_history_sent_to_llm_is_capped_at_20_messages(
     db: AsyncSession, engine: AsyncEngine, settings: Settings, make_deps: list[TutorDeps]
 ) -> None:
-    session = await _session(db)  # 1 tutor message
+    session = await _session(db)
     for i in range(12):
         await repo.add_message(db, session.id, "user", f"User {i}")
         await repo.add_message(db, session.id, "tutor", f"Tutor {i}")
-    assert len(await _messages(db, session)) == 25
+    assert len(await _messages(db, session)) == 24
     llm = FakeLLM(structured_responses=[ANALYSIS])
     deps = _deps(make_deps, engine, settings, llm)
 
-    await _collect(start_turn(deps, session, "Newest"))
+    events = await _collect(start_turn(deps, session, "Newest"))
 
+    assert any(isinstance(e, TutorDone) for e in events)
+    assert len(llm.calls) == 2
     for call in llm.calls:
         sent = call["messages"]
-        assert len(sent) == 20
+        # Last 20 of 25 start on a tutor message, which is dropped so the window starts with user.
+        assert len(sent) == 19 and len(sent) <= 20
+        assert sent[0].role == "user" and sent[0].content == "User 3"
         assert sent[-1].role == "user" and sent[-1].content == "Newest"
         assert sent[-2].role == "assistant" and sent[-2].content == "Tutor 11"
-    assert len(llm.calls[-1]["messages"]) == 20
+
+
+async def test_cancelled_consumer_does_not_kill_pending_analysis(
+    db: AsyncSession, engine: AsyncEngine, settings: Settings, make_deps: list[TutorDeps]
+) -> None:
+    session = await _session(db)
+    gate = asyncio.Event()
+
+    class SlowAnalysisLLM(FakeLLM):
+        async def structured[T: BaseModel](self, **kwargs: Any) -> tuple[T, Usage]:
+            await gate.wait()
+            return await super().structured(**kwargs)
+
+    llm = SlowAnalysisLLM(replies=["Sure."], structured_responses=[ANALYSIS])
+    deps = _deps(make_deps, engine, settings, llm)
+    reply_done = asyncio.Event()
+
+    async def consume() -> None:
+        async for event in start_turn(deps, session, "Hello there"):
+            if isinstance(event, TutorDone):
+                reply_done.set()
+
+    consumer = asyncio.create_task(consume())
+    await reply_done.wait()
+    consumer.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await consumer
+
+    gate.set()
+    await deps.drain()
+    saved = (await db.execute(select(Analysis))).scalar_one()
+    assert saved.status == "ok"
+    assert [m.role for m in await _messages(db, session)] == ["user", "tutor"]
 
 
 async def test_fake_provider_uses_demo_responder(settings: Settings) -> None:
