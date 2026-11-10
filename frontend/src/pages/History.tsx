@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { Link, useNavigate } from "react-router-dom"
+import { Plus } from "lucide-react"
 import { api, ApiError } from "../api/client"
 import { LEVEL_LABELS, type SessionSummary } from "../api/types"
 
@@ -27,7 +28,13 @@ export default function History() {
 
   return (
     <section className="history">
-      <h1>Histórico</h1>
+      <div className="history-head">
+        <h1>Histórico</h1>
+        <Link to="/sessions/new" className="btn">
+          <Plus size={18} aria-hidden="true" />
+          Nova sessão
+        </Link>
+      </div>
       {error && (
         <p className="error" role="alert">
           {error}

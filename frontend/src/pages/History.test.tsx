@@ -49,6 +49,12 @@ describe("History", () => {
     expect(active).toHaveTextContent("Em andamento")
   })
 
+  it("offers a new session", async () => {
+    resolveWith([])
+    renderHistory()
+    expect(await screen.findByRole("link", { name: "Nova sessão" })).toHaveAttribute("href", "/sessions/new")
+  })
+
   it("redirects to login on 401", async () => {
     rejectWith(new ApiError(401))
     renderHistory()

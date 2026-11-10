@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { Loader2, Play } from "lucide-react"
+import DemoNotice from "../components/DemoNotice"
 import { api, ApiError } from "../api/client"
 import { LEVEL_LABELS, type Level, type Scenario, type ScenarioType, type SessionOut } from "../api/types"
 
@@ -58,6 +59,7 @@ export default function NewSession() {
   return (
     <section className="new-session">
       <h1>Nova sessão</h1>
+      <DemoNotice />
       {scenarios === null && !error && <p>Carregando cenários...</p>}
       {scenarios && (
         <>

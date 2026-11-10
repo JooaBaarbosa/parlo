@@ -5,6 +5,7 @@ import { api, ApiError } from "../api/client"
 import { streamEvents } from "../api/sse"
 import { LEVEL_LABELS, type AnalysisOut, type SessionDetail } from "../api/types"
 import CorrectionBlock from "../components/CorrectionBlock"
+import DemoNotice from "../components/DemoNotice"
 import TargetWords from "../components/TargetWords"
 
 const MAX_LENGTH = 2000
@@ -20,6 +21,7 @@ const SEND_ERRORS: Record<string, string> = {
   turn_in_progress: "Já existe uma resposta pendente. Use Tentar de novo.",
   nothing_to_retry: "Não há resposta pendente para repetir.",
   demo_budget_exhausted: "A demo atingiu o limite de uso de hoje. Tente novamente amanhã.",
+  demo_session_limit: "A demo atingiu o limite desta sessão.",
   session_finished: "Esta sessão já foi encerrada.",
 }
 
@@ -62,12 +64,17 @@ export default function Chat() {
     api
       .get<SessionDetail>(`/api/sessions/${id}`)
       .then((data) => active && apply(data))
-      .catch(() => active && setError("Não foi possível carregar a sessão."))
+      .catch((e) => {
+        if (!active) return
+        // An expired demo cookie: back to the home page to start again.
+        if (e instanceof ApiError && e.status === 401) navigate("/", { replace: true })
+        else setError("Não foi possível carregar a sessão.")
+      })
     return () => {
       active = false
       abortRef.current?.abort()
     }
-  }, [id, apply])
+  }, [id, apply, navigate])
 
   const isInterview = session?.scenario.type === "interview"
   const turn = messages.filter((m) => m.role === "user").length
@@ -118,6 +125,10 @@ export default function Chat() {
       } catch (e) {
         if (controller.signal.aborted) return
         setDraft(null)
+        if (e instanceof ApiError && e.status === 401) {
+          navigate("/", { replace: true })
+          return
+        }
         if (e instanceof ApiError) {
           // streamEvents only throws ApiError before streaming starts: the server saved nothing new.
           if (optimistic) {
@@ -191,11 +202,13 @@ export default function Chat() {
           Encerrar e ver relatório
         </button>
       </header>
+      <DemoNotice />
       {isInterview && <p className="notice">Modo entrevista: as correções aparecem no relatório final.</p>}
       <div className="chat-layout">
         <TargetWords words={session.target_words} usedIds={usedIds} />
         <div className="chat-main">
           <div className="messages" role="log" aria-live="polite" aria-label="Conversa">
+            {messages.length === 0 && draft === null && <p className="empty-hint">Comece a conversa em inglês.</p>}
             {messages.map((m) => (
               <div key={m.key} className={`msg ${m.role}`}>
                 <p className="bubble">
