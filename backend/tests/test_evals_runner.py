@@ -85,6 +85,18 @@ def test_summarize_totals() -> None:
     assert total.false_positive_rate == 1 / 2
 
 
+def test_summarize_empty_is_not_applicable() -> None:
+    total = summarize([])
+    assert total.usage_accuracy is None
+    assert total.flag_recall is None
+    assert total.false_positive_rate is None
+
+
+def test_summarize_no_clean_cases_has_no_false_positive_rate() -> None:
+    total = summarize([CaseScore("a", 1, 1, 1, 1, False)])
+    assert total.false_positive_rate is None
+
+
 def test_cases_file_is_consistent() -> None:
 
     cases = yaml.safe_load(CASES_PATH.read_text(encoding="utf-8"))

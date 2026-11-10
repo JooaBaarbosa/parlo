@@ -1,3 +1,5 @@
+# Regra de rótulo (R17): erro na forma, tempo, concordância ou preposição regida da própria palavra-alvo
+# => used_incorrectly; erro em outro ponto da frase => used_correctly.
 # Casos de avaliação da análise de turnos. must_flag: trechos que precisam aparecer em algum "original".
 - id: correct-borrow
   level: intermediate
@@ -40,13 +42,13 @@
   target_words: [pretend]
   user_text: "I pretend to visit my grandmother next weekend."
   expected_usage: {pretend: used_incorrectly}
-  must_flag: ["I pretend to visit"]
+  must_flag: ["I pretend"]
 - id: wrong-grammar-deadline
   level: intermediate
   target_words: [deadline]
-  user_text: "The deadline are tomorrow and we has not finished."
+  user_text: "The deadline is tomorrow and we has not finished."
   expected_usage: {deadline: used_correctly}
-  must_flag: ["deadline are", "we has"]
+  must_flag: ["we has"]
 - id: absent-word
   level: beginner
   target_words: [garden, kitchen]
@@ -62,9 +64,9 @@
 - id: agreement-subject-verb
   level: beginner
   target_words: [teacher]
-  user_text: "My teacher are very kind and she help me a lot."
+  user_text: "My teacher is very kind and she help me a lot."
   expected_usage: {teacher: used_correctly}
-  must_flag: ["teacher are", "she help"]
+  must_flag: ["she help"]
 - id: agreement-plural
   level: beginner
   target_words: [book]
@@ -87,13 +89,13 @@
   level: intermediate
   target_words: [depend]
   user_text: "It depends of the weather, so I am not sure about the trip."
-  expected_usage: {depend: used_correctly}
+  expected_usage: {depend: used_incorrectly}
   must_flag: ["depends of"]
 - id: preposition-arrive
   level: intermediate
   target_words: [arrive]
   user_text: "We arrived to the airport two hours before the flight."
-  expected_usage: {arrive: used_correctly}
+  expected_usage: {arrive: used_incorrectly}
   must_flag: ["arrived to"]
 - id: tense-past-simple
   level: beginner
@@ -111,8 +113,8 @@
   level: intermediate
   target_words: [live]
   user_text: "I live in this city since 2019 and I love it."
-  expected_usage: {live: used_correctly}
-  must_flag: ["I live in this city since"]
+  expected_usage: {live: used_incorrectly}
+  must_flag: ["since 2019"]
 - id: tense-future-clause
   level: advanced
   target_words: [postpone]
