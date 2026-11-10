@@ -117,9 +117,13 @@ def _context(deps: TutorDeps, session: SessionRow) -> _TurnContext:
 
 
 def _history(messages: list[Message]) -> list[ChatMessage]:
+    """Last messages (at most HISTORY_MAX_MESSAGES), trimmed so the window starts with the user."""
+    window = messages[-HISTORY_MAX_MESSAGES:]
+    while window and window[0].role != "user":
+        window = window[1:]
     return [
         ChatMessage(role="user" if m.role == "user" else "assistant", content=m.content)
-        for m in messages[-HISTORY_MAX_MESSAGES:]
+        for m in window
     ]
 
 
@@ -180,7 +184,8 @@ async def _run_reply_and_analysis(
             yield event
 
     if analysis_task is not None and analyze_message_id is not None:
-        result = await analysis_task
+        # Shield: cancelling the consumer (client disconnect) must not kill the analysis.
+        result = await asyncio.shield(analysis_task)
         if ctx.scenario.type == "practice":
             status: Literal["ok", "unavailable"] = "ok" if result is not None else "unavailable"
             yield AnalysisReady(message_id=analyze_message_id, status=status, analysis=result)

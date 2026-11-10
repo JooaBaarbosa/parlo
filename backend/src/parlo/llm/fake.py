@@ -47,6 +47,7 @@ class FakeLLM:
                 "schema": None,
             }
         )
+        self._check_messages(messages)
         reply = self._replies.pop(0) if self._replies else DEFAULT_REPLY
         if isinstance(reply, Exception):
             raise reply
@@ -77,6 +78,7 @@ class FakeLLM:
                 "schema": schema,
             }
         )
+        self._check_messages(messages)
         if self._structured:
             item = self._structured.pop(0)
         elif self._responder is not None:
@@ -88,6 +90,12 @@ class FakeLLM:
         if not isinstance(item, schema):
             raise LLMError(f"Scripted response is not a {schema.__name__}")
         return item, self._usage(model, system, messages, item.model_dump_json())
+
+    @staticmethod
+    def _check_messages(messages: list[ChatMessage]) -> None:
+        # Mirrors the Anthropic Messages API: the first message must come from the user.
+        if not messages or messages[0].role != "user":
+            raise LLMError("First message must be user")
 
     @staticmethod
     def _usage(model: str, system: SystemPrompt, messages: list[ChatMessage], output: str) -> Usage:
