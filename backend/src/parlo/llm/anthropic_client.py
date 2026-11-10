@@ -98,3 +98,6 @@ class AnthropicLLM:
                 "Model returned no structured output", usage=_usage(model, response.usage)
             )
         return parsed, _usage(model, response.usage)
+
+    async def aclose(self) -> None:
+        await self._client.close()

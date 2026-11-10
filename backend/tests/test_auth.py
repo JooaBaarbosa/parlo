@@ -2,18 +2,20 @@ import asyncio
 import time
 import uuid
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import delete
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from parlo.app import create_app, validate_settings
 from parlo.auth.demo import ensure_demo_budget
-from parlo.auth.models import Visitor
+from parlo.auth.login_limit import LOGIN_FAILURE_WINDOW, MAX_LOGIN_FAILURES
+from parlo.auth.models import LoginFailure, Visitor
 from parlo.auth.passwords import hash_password, verify_password
 from parlo.auth.tokens import COOKIE_NAME, load_token, make_owner_token, make_visitor_token
 from parlo.cli import main
@@ -288,6 +290,43 @@ async def test_concurrent_demo_starts_respect_ip_limit(
     results = await asyncio.gather(*(client.post("/api/demo/start") for _ in range(8)))
 
     assert sorted(r.status_code for r in results) == [201] * 3 + [429] * 5
+
+
+async def test_login_rate_limited_after_repeated_failures(
+    owner_client: AsyncClient, db: AsyncSession
+) -> None:
+    for _ in range(MAX_LOGIN_FAILURES):
+        wrong = await owner_client.post(
+            "/api/auth/login", json={"username": "owner", "password": "nope"}
+        )
+        assert wrong.status_code == 401
+
+    # Locked out even with the right password until the window passes.
+    response = await owner_client.post(
+        "/api/auth/login", json={"username": "owner", "password": PASSWORD}
+    )
+
+    assert response.status_code == 429
+    assert response.json() == {"detail": {"code": "login_rate_limited"}}
+    assert "set-cookie" not in response.headers
+
+
+async def test_login_failures_outside_window_do_not_count(
+    owner_client: AsyncClient, db: AsyncSession
+) -> None:
+    old = datetime.now(UTC) - LOGIN_FAILURE_WINDOW - timedelta(minutes=1)
+    db.add_all(LoginFailure(ip="127.0.0.1", created_at=old) for _ in range(MAX_LOGIN_FAILURES))
+    await db.commit()
+
+    await _login(owner_client)
+
+
+async def test_successful_login_is_not_counted_as_failure(
+    owner_client: AsyncClient, db: AsyncSession
+) -> None:
+    await _login(owner_client)
+
+    assert (await db.execute(select(func.count()).select_from(LoginFailure))).scalar_one() == 0
 
 
 def test_validate_settings_requires_cost_config_for_anthropic(settings: Settings) -> None:

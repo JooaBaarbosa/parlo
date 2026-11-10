@@ -1,9 +1,12 @@
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
 
 from parlo.auth.models import Visitor
 from parlo.llm.base import Usage
@@ -249,3 +252,30 @@ async def test_turn_lock_is_exclusive_per_session_until_released(engine: AsyncEn
     assert again is not None
     await again.release()
     await other_lock.release()
+
+
+async def _advisory_lock_count(engine: AsyncEngine) -> int:
+    async with engine.connect() as conn:
+        result = await conn.execute(
+            text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted")
+        )
+        return int(result.scalar_one())
+
+
+async def test_turn_lock_not_leaked_when_commit_is_cancelled(engine: AsyncEngine) -> None:
+    calls = 0
+    real_commit = AsyncConnection.commit
+
+    async def cancelled_commit(self: AsyncConnection) -> None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise asyncio.CancelledError
+        await real_commit(self)
+
+    with patch.object(AsyncConnection, "commit", cancelled_commit):
+        with pytest.raises(asyncio.CancelledError):
+            await try_turn_lock(engine, uuid.uuid4())
+
+    # The connection that took the lock must not go back to the pool still holding it.
+    assert await _advisory_lock_count(engine) == 0

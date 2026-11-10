@@ -4,12 +4,31 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from parlo.app import create_app
+from parlo.config import Settings
+from parlo.llm.fake import FakeLLM
+
 
 async def test_health_returns_ok(client: AsyncClient) -> None:
     response = await client.get("/api/health")
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+async def test_llm_client_closed_on_shutdown(settings: Settings, engine: AsyncEngine) -> None:
+    class ClosingLLM(FakeLLM):
+        closed = False
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+    llm = ClosingLLM()
+    app = create_app(settings, llm)
+    async with app.router.lifespan_context(app):
+        assert not llm.closed
+
+    assert llm.closed
 
 
 async def test_cors_allows_configured_origin(client: AsyncClient) -> None:

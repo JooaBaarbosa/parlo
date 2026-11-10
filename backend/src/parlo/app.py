@@ -14,7 +14,7 @@ from parlo.api import scenarios as scenarios_api
 from parlo.api import sessions as sessions_api
 from parlo.config import Settings, get_settings
 from parlo.db import make_engine, make_session_factory
-from parlo.jobs.cleanup import purge_expired_visitors
+from parlo.jobs.cleanup import purge_expired_visitors, purge_old_login_failures
 from parlo.llm.base import LLMClient
 from parlo.llm.factory import make_llm
 from parlo.scenarios.loader import load_scenarios
@@ -29,7 +29,9 @@ async def _cleanup_loop(session_factory: async_sessionmaker[AsyncSession]) -> No
     while True:
         try:
             async with session_factory() as db:
-                await purge_expired_visitors(db, datetime.now(UTC))
+                now = datetime.now(UTC)
+                await purge_expired_visitors(db, now)
+                await purge_old_login_failures(db, now)
         except Exception:
             logger.exception("visitor cleanup failed")
         await asyncio.sleep(CLEANUP_INTERVAL_SECONDS)
@@ -80,6 +82,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None) -
                 with contextlib.suppress(asyncio.CancelledError):
                     await cleanup_task
             await deps.drain()
+            await app.state.llm.aclose()
             await engine.dispose()
 
     app = FastAPI(title="Parlo", lifespan=lifespan)

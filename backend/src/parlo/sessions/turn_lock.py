@@ -44,7 +44,13 @@ async def try_turn_lock(engine: AsyncEngine, session_id: uuid.UUID) -> TurnLock 
         acquired = (await conn.execute(_TRY_LOCK, {"sid": str(session_id)})).scalar_one()
         await conn.commit()
     except BaseException:
-        await conn.close()
+        # The lock may already be held (e.g. cancelled during commit): drop the connection
+        # instead of pooling it, which also ends its advisory locks.
+        with anyio.CancelScope(shield=True):
+            try:
+                await conn.invalidate()
+            finally:
+                await conn.close()
         raise
     if not acquired:
         await conn.close()

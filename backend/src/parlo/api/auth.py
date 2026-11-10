@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from parlo.auth.actors import Actor, client_ip, get_actor, get_settings_dep
 from parlo.auth.demo import ensure_demo_budget, ensure_ip_not_rate_limited
+from parlo.auth.login_limit import ensure_login_not_rate_limited, record_login_failure
 from parlo.auth.models import Visitor
 from parlo.auth.passwords import verify_against_dummy, verify_password
 from parlo.auth.tokens import (
@@ -46,7 +47,15 @@ def _set_cookie(response: Response, settings: Settings, token: str, kind: str) -
 
 
 @router.post("/api/auth/login", status_code=204)
-async def login(body: LoginIn, response: Response, settings: SettingsDep) -> None:
+async def login(
+    body: LoginIn,
+    request: Request,
+    response: Response,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: SettingsDep,
+) -> None:
+    ip = client_ip(request, settings)
+    await ensure_login_not_rate_limited(db, ip)
     username_ok = body.username == settings.owner_username
     # Always run one argon2 verification so a wrong username costs the same as a wrong password.
     if username_ok and settings.owner_password_hash:
@@ -56,6 +65,7 @@ async def login(body: LoginIn, response: Response, settings: SettingsDep) -> Non
     else:
         password_ok = await asyncio.to_thread(verify_against_dummy, body.password)
     if not (username_ok and password_ok):
+        await record_login_failure(db, ip)
         raise HTTPException(status_code=401, detail="Usuário ou senha inválidos")
     _set_cookie(response, settings, make_owner_token(settings.secret_key), "owner")
 

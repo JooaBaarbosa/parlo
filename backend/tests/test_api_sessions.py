@@ -11,15 +11,18 @@ import pytest
 from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from starlette.types import Message
 
 from parlo.app import create_app
 from parlo.auth.passwords import hash_password
+from parlo.auth.tokens import COOKIE_NAME
 from parlo.config import Settings
 from parlo.llm.base import LLMError, StreamDone, TextDelta
 from parlo.llm.fake import FakeLLM
 from parlo.scenarios.loader import Scenario
 from parlo.sessions import repository as repo
 from parlo.sessions.models import LLMUsage
+from parlo.sessions.turn_lock import try_turn_lock
 from parlo.tutor.engine import demo_responder
 from parlo.tutor.spend import DEMO_MAX_LLM_CALLS_PER_SESSION
 from parlo.vocab.models import Word
@@ -452,6 +455,81 @@ async def test_concurrent_retries_only_one_proceeds(
             assert (
                 await c.post(f"/api/sessions/{sid}/turns", json={"text": "next"})
             ).status_code == 200
+
+
+class HangingLLM(FakeLLM):
+    """Streams one chunk, then hangs until the request is cancelled."""
+
+    def __init__(self) -> None:
+        super().__init__(responder=demo_responder)
+        self.first_chunk_sent = asyncio.Event()
+
+    async def stream_text(self, **kwargs: Any) -> AsyncIterator[TextDelta | StreamDone]:
+        yield TextDelta("Hi ")
+        self.first_chunk_sent.set()
+        await asyncio.Event().wait()
+        yield TextDelta("never")
+
+
+@pytest.mark.usefixtures("words")
+async def test_turn_lock_released_when_client_disconnects_mid_stream(
+    settings: Settings, engine: AsyncEngine
+) -> None:
+    llm = HangingLLM()
+    app = create_app(
+        settings.model_copy(update={"owner_password_hash": hash_password(PASSWORD)}), llm
+    )
+    async with app.router.lifespan_context(app):
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+            login = await c.post(
+                "/api/auth/login", json={"username": "owner", "password": PASSWORD}
+            )
+            assert login.status_code == 204
+            sid = await new_session(c)
+            cookie = f"{COOKIE_NAME}={c.cookies[COOKIE_NAME]}"
+
+        # Raw ASGI call so the client can disconnect while the reply is still streaming.
+        body = json.dumps({"text": "hello"}).encode()
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": f"/api/sessions/{sid}/turns",
+            "raw_path": f"/api/sessions/{sid}/turns".encode(),
+            "query_string": b"",
+            "root_path": "",
+            "headers": [
+                (b"host", b"test"),
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(body)).encode()),
+                (b"cookie", cookie.encode()),
+            ],
+            "client": ("127.0.0.1", 1234),
+            "server": ("test", 80),
+        }
+        request_sent = False
+        statuses: list[int] = []
+
+        async def receive() -> Message:
+            nonlocal request_sent
+            if not request_sent:
+                request_sent = True
+                return {"type": "http.request", "body": body, "more_body": False}
+            await llm.first_chunk_sent.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                statuses.append(message["status"])
+
+        await asyncio.wait_for(app(scope, receive, send), 5)
+
+        assert statuses == [200]
+        lock = await try_turn_lock(engine, uuid.UUID(sid))
+        assert lock is not None
+        await lock.release()
 
 
 class SpySession(AsyncSession):
