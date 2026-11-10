@@ -12,6 +12,11 @@ class LLMError(Exception):
 class LLMInvalidOutput(LLMError):
     """O provedor respondeu, mas a saída não cumpre o schema pedido."""
 
+    def __init__(self, message: str, *, usage: Usage | None = None) -> None:
+        super().__init__(message)
+        # Tokens cobrados pela resposta inválida, quando o provedor os informa.
+        self.usage = usage
+
 
 @dataclass(frozen=True)
 class ChatMessage:

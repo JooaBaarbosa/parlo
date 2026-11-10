@@ -202,6 +202,23 @@ async def test_structured_invalid_output_raises_llm_invalid_output() -> None:
         )
 
 
+async def test_missing_structured_output_carries_billed_usage() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={**message_json(""), "content": []})
+
+    with pytest.raises(LLMInvalidOutput) as exc_info:
+        await make_llm(handler).structured(
+            model=MODEL,
+            system=SystemPrompt(stable="S"),
+            messages=[ChatMessage("user", "hi")],
+            schema=Verdict,
+            max_tokens=100,
+        )
+    usage = exc_info.value.usage
+    assert usage is not None
+    assert (usage.model, usage.input_tokens, usage.output_tokens) == (MODEL, 12, 9)
+
+
 async def test_api_error_becomes_llm_error() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
