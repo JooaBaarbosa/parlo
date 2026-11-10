@@ -16,7 +16,7 @@ dependencies = [
     "itsdangerous==2.2.0",
     "kagglehub==1.0.3",
     "pyyaml==6.0.3",
-    "httpx==0.28.1",
+    "httpx2==2.16.0",
 ]
 
 [project.scripts]
@@ -30,6 +30,7 @@ dev = [
     "ruff==0.17.4",
     "mypy==2.4.1",
     "types-pyyaml==6.0.12.20261103",
+    "httpx==0.28.1",
 ]
 
 [build-system]
