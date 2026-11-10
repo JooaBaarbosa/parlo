@@ -1,0 +1,95 @@
+from collections.abc import AsyncIterator
+from typing import Any
+
+import anthropic
+from pydantic import BaseModel, ValidationError
+
+from parlo.llm.base import (
+    ChatMessage,
+    LLMError,
+    LLMInvalidOutput,
+    StreamDone,
+    SystemPrompt,
+    TextDelta,
+    Usage,
+)
+
+REQUEST_TIMEOUT_SECONDS = 60.0
+
+
+def _system_blocks(system: SystemPrompt) -> list[dict[str, Any]]:
+    blocks: list[dict[str, Any]] = [
+        {"type": "text", "text": system.stable, "cache_control": {"type": "ephemeral"}}
+    ]
+    if system.volatile:
+        blocks.append({"type": "text", "text": system.volatile})
+    return blocks
+
+
+def _message_params(messages: list[ChatMessage]) -> list[dict[str, Any]]:
+    return [{"role": m.role, "content": m.content} for m in messages]
+
+
+def _usage(model: str, usage: anthropic.types.Usage) -> Usage:
+    return Usage(
+        model=model,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cache_read_tokens=usage.cache_read_input_tokens or 0,
+        cache_write_tokens=usage.cache_creation_input_tokens or 0,
+    )
+
+
+class AnthropicLLM:
+    def __init__(self, client: anthropic.AsyncAnthropic) -> None:
+        self._client = client
+
+    async def stream_text(
+        self,
+        *,
+        model: str,
+        system: SystemPrompt,
+        messages: list[ChatMessage],
+        max_tokens: int,
+    ) -> AsyncIterator[TextDelta | StreamDone]:
+        try:
+            async with self._client.messages.stream(
+                model=model,
+                max_tokens=max_tokens,
+                system=_system_blocks(system),  # type: ignore[arg-type]
+                messages=_message_params(messages),  # type: ignore[arg-type]
+                timeout=REQUEST_TIMEOUT_SECONDS,
+            ) as stream:
+                async for text in stream.text_stream:
+                    yield TextDelta(text)
+                final = await stream.get_final_message()
+        except anthropic.AnthropicError as exc:
+            raise LLMError(str(exc)) from exc
+        yield StreamDone(_usage(model, final.usage))
+
+    async def structured[T: BaseModel](
+        self,
+        *,
+        model: str,
+        system: SystemPrompt,
+        messages: list[ChatMessage],
+        schema: type[T],
+        max_tokens: int,
+    ) -> tuple[T, Usage]:
+        try:
+            response = await self._client.messages.parse(
+                model=model,
+                max_tokens=max_tokens,
+                system=_system_blocks(system),  # type: ignore[arg-type]
+                messages=_message_params(messages),  # type: ignore[arg-type]
+                output_format=schema,
+                timeout=REQUEST_TIMEOUT_SECONDS,
+            )
+        except ValidationError as exc:
+            raise LLMInvalidOutput(str(exc)) from exc
+        except anthropic.AnthropicError as exc:
+            raise LLMError(str(exc)) from exc
+        parsed = response.parsed_output
+        if parsed is None:
+            raise LLMInvalidOutput("Model returned no structured output")
+        return parsed, _usage(model, response.usage)
