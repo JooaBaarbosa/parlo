@@ -8,8 +8,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from parlo.config import get_settings
 from parlo.db import Base
-
-# Import every models module here so Base.metadata is complete.
+from parlo.vocab import models as _models  # noqa: F401  (registers tables on Base.metadata)
 
 config = context.config
 target_metadata = Base.metadata
