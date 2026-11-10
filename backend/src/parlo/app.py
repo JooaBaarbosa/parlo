@@ -1,18 +1,38 @@
+import asyncio
+import contextlib
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from parlo.api import auth as auth_api
 from parlo.api import scenarios as scenarios_api
 from parlo.api import sessions as sessions_api
 from parlo.config import Settings, get_settings
 from parlo.db import make_engine, make_session_factory
+from parlo.jobs.cleanup import purge_expired_visitors
 from parlo.llm.base import LLMClient
 from parlo.llm.factory import make_llm
 from parlo.scenarios.loader import load_scenarios
 from parlo.tutor.engine import TutorDeps
+
+logger = logging.getLogger(__name__)
+
+CLEANUP_INTERVAL_SECONDS = 3600
+
+
+async def _cleanup_loop(session_factory: async_sessionmaker[AsyncSession]) -> None:
+    while True:
+        try:
+            async with session_factory() as db:
+                await purge_expired_visitors(db, datetime.now(UTC))
+        except Exception:
+            logger.exception("visitor cleanup failed")
+        await asyncio.sleep(CLEANUP_INTERVAL_SECONDS)
 
 
 def validate_settings(settings: Settings) -> None:
@@ -38,9 +58,18 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None) -
             scenarios=app.state.scenarios,
         )
         app.state.tutor_deps = deps
+        cleanup_task = (
+            asyncio.create_task(_cleanup_loop(app.state.session_factory))
+            if settings.run_background_jobs
+            else None
+        )
         try:
             yield
         finally:
+            if cleanup_task is not None:
+                cleanup_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await cleanup_task
             await deps.drain()
             await engine.dispose()
 
