@@ -254,3 +254,33 @@ async def test_finish_endpoint_ends_active_session(env: Env) -> None:
 
     assert r.status_code == 200
     assert (await c.get(f"/api/sessions/{sid}")).json()["status"] == "finished"
+
+
+async def test_progress_failure_keeps_session_active_and_retry_completes(
+    db: AsyncSession,
+    engine: AsyncEngine,
+    settings: Settings,
+    make_deps: list[TutorDeps],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    session = await _session(db)
+    await _with_analysis(db, session)
+    fake = FakeLLM(structured_responses=[FEEDBACK, FEEDBACK])
+    deps = _deps(make_deps, engine, settings, fake)
+
+    async def boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("db down")
+
+    with monkeypatch.context() as m:
+        m.setattr("parlo.sessions.repository.apply_word_progress", boom)
+        with pytest.raises(RuntimeError):
+            await finish_and_report(deps, session.id)
+
+    row = await repo.get_session(db, session.id)
+    assert row is not None and row.status == "active"
+    assert await _counts(db) == []
+
+    report = await finish_and_report(deps, session.id)
+
+    assert report.scoreboard[0].status == "used_correctly"
+    assert await _counts(db) == [1, 0]
