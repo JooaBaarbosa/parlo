@@ -101,7 +101,7 @@ describe("Chat", () => {
           message_id: 2,
           status: "ok",
           corrections: [{ original: "am late", suggestion: "was late", kind: "grammar", explanation: "Passado." }],
-          word_usage: [],
+          word_usage: [{ word_id: 1, status: "used_correctly" }],
         },
       ]),
     )
