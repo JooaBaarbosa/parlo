@@ -1,6 +1,8 @@
 import asyncio
+import math
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -21,6 +23,7 @@ from parlo.sessions import repository as repo
 from parlo.sessions.models import Analysis, LLMUsage, Message, SessionRow
 from parlo.tutor.analysis import Correction, TurnAnalysis, WordUsage
 from parlo.tutor.engine import (
+    REPLY_MAX_TOKENS,
     AnalysisReady,
     SessionFinished,
     TurnEvent,
@@ -31,6 +34,7 @@ from parlo.tutor.engine import (
     retry_reply,
     start_turn,
 )
+from parlo.tutor.spend import DEMO_MAX_LLM_CALLS_PER_SESSION
 from parlo.vocab.models import Word
 
 SCENARIOS = {
@@ -335,7 +339,6 @@ async def test_demo_turn_refused_when_budget_exhausted(
 ) -> None:
     session = await _session(db, visitor=True)
     await repo.add_message(db, session.id, "user", "Hi")
-    await repo.add_message(db, session.id, "tutor", "Hello!")
     db.add(
         LLMUsage(
             session_id=None,
@@ -361,7 +364,7 @@ async def test_demo_turn_refused_when_budget_exhausted(
 
     assert llm.calls == []
     messages = await _messages(db, session)
-    assert [m.content for m in messages] == ["Hi", "Hello!"]
+    assert [m.content for m in messages] == ["Hi"]
 
 
 async def test_session_finished_emitted_at_demo_limit(
@@ -494,3 +497,213 @@ async def test_fake_provider_uses_demo_responder(settings: Settings) -> None:
             schema=Other,
             max_tokens=100,
         )
+
+
+def _reservation(settings: Settings, call: dict[str, Any], max_tokens: int) -> Decimal:
+    system: SystemPrompt = call["system"]
+    chars = len(system.stable) + len(system.volatile)
+    chars += sum(len(m.content) for m in call["messages"])
+    price = settings.model_prices[call["model"]]
+    return (math.ceil(chars / 3) * price.input + max_tokens * price.output) / Decimal(1_000_000)
+
+
+async def _demo_spend_today(db: AsyncSession) -> Decimal:
+    start = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    return await repo.demo_spend_since(db, start)
+
+
+async def _usage_rows(db: AsyncSession) -> list[LLMUsage]:
+    result = await db.execute(
+        select(LLMUsage).order_by(LLMUsage.id).execution_options(populate_existing=True)
+    )
+    return list(result.scalars())
+
+
+async def test_visitor_disconnect_during_retry_keeps_reservation(
+    db: AsyncSession, engine: AsyncEngine, settings: Settings, make_deps: list[TutorDeps]
+) -> None:
+    session = await _session(db, visitor=True)
+    await repo.add_message(db, session.id, "user", "Hello there")
+    llm = FakeLLM(replies=["one two three four"])
+    deps = _deps(make_deps, engine, settings, llm)
+
+    stream = retry_reply(deps, session)
+    assert isinstance(await anext(stream), TutorDelta)
+    await stream.aclose()
+
+    expected = _reservation(settings, llm.calls[0], REPLY_MAX_TOKENS)
+    rows = await _usage_rows(db)
+    assert [(r.session_id, r.owner_kind, r.estimated_cost) for r in rows] == [
+        (session.id, "visitor", expected)
+    ]
+    assert await _demo_spend_today(db) == expected
+
+
+async def test_visitor_mid_stream_error_keeps_reservation(
+    db: AsyncSession, engine: AsyncEngine, settings: Settings, make_deps: list[TutorDeps]
+) -> None:
+    session = await _session(db, visitor=True)
+    llm = FakeLLM(
+        replies=["one two three four"],
+        structured_responses=[ANALYSIS],
+        fail_stream_after_chunks=2,
+    )
+    deps = _deps(make_deps, engine, settings, llm)
+
+    events = await _collect(start_turn(deps, session, "Hello there"))
+
+    assert TurnFailed(code="reply_failed") in events
+    reply_call = next(c for c in llm.calls if c["method"] == "stream_text")
+    reserved = _reservation(settings, reply_call, REPLY_MAX_TOKENS)
+    costs = [r.estimated_cost for r in await _usage_rows(db)]
+    assert len(costs) == 2 and reserved in costs
+    assert await _demo_spend_today(db) == sum(costs)
+
+
+async def test_visitor_success_settles_reservations_to_actual_cost(
+    db: AsyncSession, engine: AsyncEngine, settings: Settings, make_deps: list[TutorDeps]
+) -> None:
+    session = await _session(db, visitor=True)
+    llm = FakeLLM(replies=["Sure."], structured_responses=[ANALYSIS])
+    deps = _deps(make_deps, engine, settings, llm)
+
+    await _collect(start_turn(deps, session, "Hello there"))
+
+    rows = await _usage_rows(db)
+    assert len(rows) == 2
+    for row in rows:
+        usage = Usage(
+            model=row.model, input_tokens=row.input_tokens, output_tokens=row.output_tokens
+        )
+        assert row.output_tokens < REPLY_MAX_TOKENS
+        assert row.estimated_cost == estimate_cost(usage, settings.model_prices)
+
+
+async def _fill_calls(db: AsyncSession, session: SessionRow, count: int) -> None:
+    db.add_all(
+        LLMUsage(
+            session_id=session.id,
+            owner_kind="visitor",
+            model="claude-haiku-5-5",
+            input_tokens=1,
+            output_tokens=1,
+            estimated_cost=Decimal(0),
+        )
+        for _ in range(count)
+    )
+    await db.commit()
+
+
+async def test_visitor_call_cap_refuses_before_saving_message(
+    db: AsyncSession, engine: AsyncEngine, settings: Settings, make_deps: list[TutorDeps]
+) -> None:
+    session = await _session(db, visitor=True)
+    await _fill_calls(db, session, DEMO_MAX_LLM_CALLS_PER_SESSION)
+    llm = FakeLLM(structured_responses=[ANALYSIS])
+    deps = _deps(make_deps, engine, settings, llm)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _collect(start_turn(deps, session, "Hello there"))
+
+    assert exc_info.value.status_code == 429
+    assert exc_info.value.detail == {"code": "demo_session_limit"}
+    assert llm.calls == []
+    assert await _messages(db, session) == []
+
+
+async def test_visitor_call_cap_reached_by_analysis_marks_it_unavailable(
+    db: AsyncSession, engine: AsyncEngine, settings: Settings, make_deps: list[TutorDeps]
+) -> None:
+    session = await _session(db, visitor=True)
+    await _fill_calls(db, session, DEMO_MAX_LLM_CALLS_PER_SESSION - 1)
+    llm = FakeLLM(replies=["Sure."], structured_responses=[ANALYSIS])
+    deps = _deps(make_deps, engine, settings, llm)
+
+    events = await _collect(start_turn(deps, session, "Hello there"))
+    await deps.drain()
+
+    assert any(isinstance(e, TutorDone) for e in events)
+    ready = next(e for e in events if isinstance(e, AnalysisReady))
+    assert ready.status == "unavailable"
+    assert [c["method"] for c in llm.calls] == ["stream_text"]
+    assert len(await _usage_rows(db)) == DEMO_MAX_LLM_CALLS_PER_SESSION
+
+
+async def test_visitor_background_retry_skipped_when_budget_exhausted(
+    db: AsyncSession, engine: AsyncEngine, settings: Settings, make_deps: list[TutorDeps]
+) -> None:
+    session = await _session(db, visitor=True)
+    factory = make_session_factory(engine)
+
+    class ExhaustingLLM(FakeLLM):
+        structured_count = 0
+
+        async def structured[T: BaseModel](self, **kwargs: Any) -> tuple[T, Usage]:
+            self.structured_count += 1
+            if self.structured_count == 2:
+                async with factory() as other:
+                    other.add(
+                        LLMUsage(
+                            owner_kind="visitor",
+                            model="claude-haiku-5-5",
+                            input_tokens=1,
+                            output_tokens=1,
+                            estimated_cost=settings.demo_daily_budget_usd,
+                        )
+                    )
+                    await other.commit()
+            raise LLMInvalidOutput("bad")
+
+    llm = ExhaustingLLM(replies=["Sure."])
+    deps = _deps(make_deps, engine, settings, llm)
+
+    events = await _collect(start_turn(deps, session, "Hello there"))
+    await deps.drain()
+
+    assert next(e for e in events if isinstance(e, AnalysisReady)).status == "unavailable"
+    assert llm.structured_count == 2
+    db.expire_all()
+    assert (await db.execute(select(Analysis))).scalar_one().status == "unavailable"
+
+
+async def test_owner_invalid_output_usage_is_recorded(
+    db: AsyncSession, engine: AsyncEngine, settings: Settings, make_deps: list[TutorDeps]
+) -> None:
+    session = await _session(db)
+    billed = Usage(model=settings.owner_model, input_tokens=100, output_tokens=50)
+    llm = FakeLLM(
+        replies=["Sure."],
+        structured_responses=[LLMInvalidOutput("bad", usage=billed), ANALYSIS],
+    )
+    deps = _deps(make_deps, engine, settings, llm)
+
+    await _collect(start_turn(deps, session, "Hello there"))
+
+    rows = await _usage_rows(db)
+    assert len(rows) == 3
+    assert any(
+        (r.input_tokens, r.output_tokens) == (100, 50)
+        and r.estimated_cost == estimate_cost(billed, settings.model_prices)
+        for r in rows
+    )
+
+
+async def test_spawned_task_failure_is_logged(
+    engine: AsyncEngine,
+    settings: Settings,
+    make_deps: list[TutorDeps],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    deps = _deps(make_deps, engine, settings, FakeLLM())
+
+    async def boom() -> None:
+        raise RuntimeError("background boom")
+
+    task = deps.spawn(boom())
+    await deps.drain()
+
+    assert task.done()
+    assert any(
+        r.levelname == "ERROR" and r.exc_info and "background boom" in str(r.exc_info[1])
+        for r in caplog.records
+    )

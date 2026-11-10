@@ -1,6 +1,7 @@
 import uuid
 from typing import Any, Literal
 
+from fastapi import HTTPException
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 
@@ -10,7 +11,7 @@ from parlo.sessions import repository as repo
 from parlo.sessions.models import Analysis, Message, SessionRow
 from parlo.sessions.repository import WordStatus
 from parlo.tutor.analysis import Correction
-from parlo.tutor.engine import TutorDeps, record_usage
+from parlo.tutor.engine import TutorDeps
 from parlo.tutor.prompts import feedback_system
 
 FEEDBACK_MAX_TOKENS = 1024
@@ -70,16 +71,20 @@ async def _generate_feedback(
     visitor = session.owner_kind == "visitor"
     model = deps.settings.demo_model if visitor else deps.settings.owner_model
     try:
-        feedback, usage = await deps.llm.structured(
+        meter = await deps.meter(
+            session_id=session.id,
+            owner_kind="visitor" if visitor else "owner",
             model=model,
             system=feedback_system(interview),
             messages=[ChatMessage(role="user", content=summary)],
-            schema=ReportFeedback,
             max_tokens=FEEDBACK_MAX_TOKENS,
         )
+    except HTTPException:
+        return None  # demo budget or session call cap reached: report without feedback
+    try:
+        feedback = await meter.structured(deps.llm, ReportFeedback)
     except LLMError:
         return None
-    await record_usage(deps, session.id, "visitor" if visitor else "owner", usage)
     if not interview and feedback.interview is not None:
         feedback = feedback.model_copy(update={"interview": None})
     return feedback

@@ -94,5 +94,7 @@ class AnthropicLLM:
             raise LLMError(str(exc)) from exc
         parsed = response.parsed_output
         if parsed is None:
-            raise LLMInvalidOutput("Model returned no structured output")
+            raise LLMInvalidOutput(
+                "Model returned no structured output", usage=_usage(model, response.usage)
+            )
         return parsed, _usage(model, response.usage)

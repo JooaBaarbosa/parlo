@@ -1,14 +1,15 @@
 import asyncio
+import logging
 import uuid
 from collections.abc import AsyncGenerator, AsyncIterator, Coroutine
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from fastapi import HTTPException
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from parlo.auth.demo import ensure_demo_budget
 from parlo.config import Settings
 from parlo.llm.base import (
     ChatMessage,
@@ -19,12 +20,14 @@ from parlo.llm.base import (
     TextDelta,
     Usage,
 )
-from parlo.llm.pricing import estimate_cost
 from parlo.scenarios.loader import Scenario
 from parlo.sessions import repository as repo
 from parlo.sessions.models import Message, OwnerKind, SessionRow
 from parlo.tutor.analysis import Correction, TurnAnalysis, WordUsage, normalize_word_usage
 from parlo.tutor.prompts import analysis_system, tutor_system
+from parlo.tutor.spend import CallMeter, open_meter
+
+logger = logging.getLogger(__name__)
 
 
 class TurnLimits:
@@ -80,12 +83,40 @@ class TutorDeps:
         task = asyncio.create_task(coro)
         self.background_tasks.add(task)
         task.add_done_callback(self.background_tasks.discard)
+        task.add_done_callback(_log_failure)
         return task
+
+    async def meter(
+        self,
+        *,
+        session_id: uuid.UUID,
+        owner_kind: OwnerKind,
+        model: str,
+        system: SystemPrompt,
+        messages: list[ChatMessage],
+        max_tokens: int,
+    ) -> CallMeter:
+        """Open the spend meter for one LLM call; raises HTTPException 429 for a refused visitor."""
+        return await open_meter(
+            self.session_factory,
+            self.settings,
+            session_id=session_id,
+            owner_kind=owner_kind,
+            model=model,
+            system=system,
+            messages=messages,
+            max_tokens=max_tokens,
+        )
 
     async def drain(self) -> None:
         """Wait for every tracked task, including retries scheduled while waiting."""
         while self.background_tasks:
             await asyncio.gather(*self.background_tasks, return_exceptions=True)
+
+
+def _log_failure(task: asyncio.Task[Any]) -> None:
+    if not task.cancelled() and (exc := task.exception()) is not None:
+        logger.exception("background task failed", exc_info=exc)
 
 
 @dataclass(frozen=True)
@@ -116,59 +147,66 @@ def _context(deps: TutorDeps, session: SessionRow) -> _TurnContext:
     )
 
 
-def _history(messages: list[Message]) -> list[ChatMessage]:
+def _chat(messages: list[Message]) -> list[ChatMessage]:
+    return [
+        ChatMessage(role="user" if m.role == "user" else "assistant", content=m.content)
+        for m in messages
+    ]
+
+
+def _history(messages: list[ChatMessage]) -> list[ChatMessage]:
     """Last messages (at most HISTORY_MAX_MESSAGES), trimmed so the window starts with the user."""
     window = messages[-HISTORY_MAX_MESSAGES:]
     while window and window[0].role != "user":
         window = window[1:]
-    return [
-        ChatMessage(role="user" if m.role == "user" else "assistant", content=m.content)
-        for m in window
-    ]
+    return window
 
 
-async def _ensure_budget(deps: TutorDeps, ctx: _TurnContext) -> None:
-    if ctx.owner_kind == "visitor":
-        async with deps.session_factory() as db:
-            await ensure_demo_budget(db, deps.settings)
-
-
-async def record_usage(
-    deps: TutorDeps, session_id: uuid.UUID, owner_kind: OwnerKind, usage: Usage
-) -> None:
-    cost = estimate_cost(usage, deps.settings.model_prices)
-    async with deps.session_factory() as db:
-        await repo.record_usage(
-            db, session_id=session_id, owner_kind=owner_kind, usage=usage, cost=cost
-        )
-
-
-async def _record_usage(deps: TutorDeps, ctx: _TurnContext, usage: Usage) -> None:
-    await record_usage(deps, ctx.session_id, ctx.owner_kind, usage)
+async def _meter(
+    deps: TutorDeps,
+    ctx: _TurnContext,
+    system: SystemPrompt,
+    history: list[ChatMessage],
+    max_tokens: int,
+) -> CallMeter:
+    return await deps.meter(
+        session_id=ctx.session_id,
+        owner_kind=ctx.owner_kind,
+        model=ctx.model,
+        system=system,
+        messages=history,
+        max_tokens=max_tokens,
+    )
 
 
 async def start_turn(
     deps: TutorDeps, session: SessionRow, user_text: str
 ) -> AsyncIterator[TurnEvent]:
     ctx = _context(deps, session)
-    await _ensure_budget(deps, ctx)
+    async with deps.session_factory() as db:
+        existing = _chat(await repo.list_messages(db, ctx.session_id))
+    history = _history([*existing, ChatMessage(role="user", content=user_text)])
+    # Metered before the user message is saved: a refused visitor leaves no dangling message.
+    reply_meter = await _meter(deps, ctx, ctx.reply_system, history, REPLY_MAX_TOKENS)
     async with deps.session_factory() as db:
         user_message = await repo.add_message(db, ctx.session_id, "user", user_text)
-        history = _history(await repo.list_messages(db, ctx.session_id))
-    async with aclosing(_run_reply_and_analysis(deps, ctx, history, user_message.id)) as events:
-        async for event in events:
+    events = _run_reply_and_analysis(deps, ctx, history, reply_meter, user_message.id)
+    async with aclosing(events) as stream:
+        async for event in stream:
             yield event
 
 
 async def retry_reply(deps: TutorDeps, session: SessionRow) -> AsyncIterator[TurnEvent]:
     ctx = _context(deps, session)
-    await _ensure_budget(deps, ctx)
     async with deps.session_factory() as db:
         messages = await repo.list_messages(db, ctx.session_id)
     if not messages or messages[-1].role != "user":
         raise ValueError("retry_reply requires the last message to be from the user")
-    async with aclosing(_run_reply_and_analysis(deps, ctx, _history(messages), None)) as events:
-        async for event in events:
+    history = _history(_chat(messages))
+    reply_meter = await _meter(deps, ctx, ctx.reply_system, history, REPLY_MAX_TOKENS)
+    events = _run_reply_and_analysis(deps, ctx, history, reply_meter, None)
+    async with aclosing(events) as stream:
+        async for event in stream:
             yield event
 
 
@@ -176,6 +214,7 @@ async def _run_reply_and_analysis(
     deps: TutorDeps,
     ctx: _TurnContext,
     history: list[ChatMessage],
+    reply_meter: CallMeter,
     analyze_message_id: int | None,
 ) -> AsyncGenerator[TurnEvent]:
     """Stream the reply; when `analyze_message_id` is set, analyze that message concurrently."""
@@ -185,7 +224,7 @@ async def _run_reply_and_analysis(
         else None
     )
 
-    async with aclosing(_stream_reply(deps, ctx, history)) as reply_events:
+    async with aclosing(_stream_reply(deps, ctx, history, reply_meter)) as reply_events:
         async for event in reply_events:
             yield event
 
@@ -203,16 +242,12 @@ async def _run_reply_and_analysis(
 
 
 async def _stream_reply(
-    deps: TutorDeps, ctx: _TurnContext, history: list[ChatMessage]
+    deps: TutorDeps, ctx: _TurnContext, history: list[ChatMessage], meter: CallMeter
 ) -> AsyncGenerator[TurnEvent]:
+    """A visitor's reservation stays counted when the stream fails or the client disconnects."""
     parts: list[str] = []
     usage: Usage | None = None
-    stream = deps.llm.stream_text(
-        model=ctx.model,
-        system=ctx.reply_system,
-        messages=history,
-        max_tokens=REPLY_MAX_TOKENS,
-    )
+    stream = meter.stream_text(deps.llm)
     try:
         async for chunk in stream:
             if isinstance(chunk, TextDelta):
@@ -233,22 +268,16 @@ async def _stream_reply(
 
     async with deps.session_factory() as db:
         tutor_message = await repo.add_message(db, ctx.session_id, "tutor", "".join(parts))
-    await _record_usage(deps, ctx, usage)
+    await meter.record(usage)
     yield TutorDone(message_id=tutor_message.id)
 
 
 async def _call_analysis(
     deps: TutorDeps, ctx: _TurnContext, history: list[ChatMessage]
 ) -> TurnAnalysis:
-    analysis, usage = await deps.llm.structured(
-        model=ctx.model,
-        system=ctx.analysis_system,
-        messages=history,
-        schema=TurnAnalysis,
-        max_tokens=ANALYSIS_MAX_TOKENS,
-    )
-    await _record_usage(deps, ctx, usage)
-    return analysis
+    """Raises HTTPException when a visitor call is refused, LLMError when the call fails."""
+    meter = await _meter(deps, ctx, ctx.analysis_system, history, ANALYSIS_MAX_TOKENS)
+    return await meter.structured(deps.llm, TurnAnalysis)
 
 
 async def _save_ok(
@@ -276,18 +305,23 @@ async def _save_ok(
 async def _analyze(
     deps: TutorDeps, ctx: _TurnContext, history: list[ChatMessage], message_id: int
 ) -> TurnAnalysis | None:
+    refused = False
     for _ in range(2):
         try:
             analysis = await _call_analysis(deps, ctx, history)
         except LLMError:
             continue
+        except HTTPException:
+            refused = True  # demo budget or session call cap reached
+            break
         return await _save_ok(deps, ctx, message_id, analysis)
 
     async with deps.session_factory() as db:
         await repo.save_analysis(
             db, message_id=message_id, status="unavailable", corrections=[], word_usage=[]
         )
-    deps.spawn(_retry_analysis_in_background(deps, ctx, history, message_id))
+    if not refused:
+        deps.spawn(_retry_analysis_in_background(deps, ctx, history, message_id))
     return None
 
 
@@ -296,8 +330,8 @@ async def _retry_analysis_in_background(
 ) -> None:
     try:
         analysis = await _call_analysis(deps, ctx, history)
-    except LLMError:
-        return
+    except LLMError, HTTPException:
+        return  # failed again, or refused by the demo limits: stays unavailable
     await _save_ok(deps, ctx, message_id, analysis)
 
 

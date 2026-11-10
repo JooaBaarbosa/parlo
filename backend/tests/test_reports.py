@@ -125,6 +125,33 @@ async def test_finish_does_not_track_progress_for_visitor(
     assert fake.calls[0]["model"] == settings.demo_model
 
 
+async def test_visitor_feedback_skipped_when_demo_budget_exhausted(
+    db: AsyncSession, engine: AsyncEngine, settings: Settings, make_deps: list[TutorDeps]
+) -> None:
+    session = await _session(db, visitor=True)
+    await _with_analysis(db, session)
+    db.add(
+        LLMUsage(
+            owner_kind="visitor",
+            model=settings.demo_model,
+            input_tokens=1,
+            output_tokens=1,
+            estimated_cost=settings.demo_daily_budget_usd,
+        )
+    )
+    await db.commit()
+    fake = FakeLLM(structured_responses=[FEEDBACK])
+    deps = _deps(make_deps, engine, settings, fake)
+
+    report = await finish_and_report(deps, session.id)
+
+    assert report.feedback is None
+    assert report.scoreboard[0].status == "used_correctly"
+    assert fake.calls == []
+    row = await repo.get_session(db, session.id)
+    assert row is not None and row.status == "finished"
+
+
 async def test_finish_twice_is_idempotent(
     db: AsyncSession, engine: AsyncEngine, settings: Settings, make_deps: list[TutorDeps]
 ) -> None:

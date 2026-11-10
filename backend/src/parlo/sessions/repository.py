@@ -160,11 +160,28 @@ async def record_usage(
     owner_kind: OwnerKind,
     usage: Usage,
     cost: Decimal,
-) -> None:
-    db.add(
-        LLMUsage(
-            session_id=session_id,
-            owner_kind=owner_kind,
+) -> int:
+    row = LLMUsage(
+        session_id=session_id,
+        owner_kind=owner_kind,
+        model=usage.model,
+        input_tokens=usage.input_tokens,
+        output_tokens=usage.output_tokens,
+        cache_read_tokens=usage.cache_read_tokens,
+        cache_write_tokens=usage.cache_write_tokens,
+        estimated_cost=cost,
+    )
+    db.add(row)
+    await db.commit()
+    return row.id
+
+
+async def settle_usage(db: AsyncSession, usage_id: int, *, usage: Usage, cost: Decimal) -> None:
+    """Replace a reservation's estimated tokens and cost with the actual ones."""
+    await db.execute(
+        update(LLMUsage)
+        .where(LLMUsage.id == usage_id)
+        .values(
             model=usage.model,
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
