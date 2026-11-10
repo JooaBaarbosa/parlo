@@ -1,4 +1,11 @@
-export type Level = "A2" | "B1" | "B2"
+export type Level = "beginner" | "intermediate" | "advanced"
+
+export const LEVEL_LABELS: Record<Level, string> = {
+  beginner: "Iniciante",
+  intermediate: "Intermediário",
+  advanced: "Avançado",
+}
+
 export type ScenarioType = "practice" | "interview"
 export type WordStatus = "used_correctly" | "used_incorrectly" | "not_used"
 export type CorrectionKind = "grammar" | "vocab" | "naturalness"
