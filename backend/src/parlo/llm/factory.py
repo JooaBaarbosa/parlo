@@ -9,4 +9,4 @@ from parlo.llm.fake import FakeLLM
 def make_llm(settings: Settings) -> LLMClient:
     if settings.llm_provider == "fake":
         return FakeLLM()
-    return AnthropicLLM(anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key))
+    return AnthropicLLM(anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=1))

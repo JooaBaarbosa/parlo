@@ -1,5 +1,5 @@
 import json
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 
 import anthropic
 import httpx2 as httpx
@@ -227,3 +227,78 @@ async def test_api_error_becomes_llm_error() -> None:
                 max_tokens=100,
             )
         ]
+
+
+def _stream_kwargs() -> dict[str, object]:
+    return {
+        "model": MODEL,
+        "system": SystemPrompt(stable="S"),
+        "messages": [ChatMessage("user", "hi")],
+        "max_tokens": 100,
+    }
+
+
+async def _drain(llm: AnthropicLLM) -> list[object]:
+    return [e async for e in llm.stream_text(**_stream_kwargs())]  # type: ignore[arg-type]
+
+
+class _BrokenBody(httpx.AsyncByteStream):
+    def __init__(self, head: str) -> None:
+        self._head = head
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield self._head.encode()
+        raise httpx.ReadError("connection reset")
+
+
+async def test_mid_stream_transport_error_becomes_llm_error() -> None:
+    head = sse_stream().split("event: content_block_stop")[0]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, stream=_BrokenBody(head)
+        )
+
+    with pytest.raises(LLMError):
+        await _drain(make_llm(handler))
+
+
+async def test_connect_error_becomes_llm_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route", request=request)
+
+    with pytest.raises(LLMError):
+        await _drain(make_llm(handler))
+
+
+async def test_sse_error_event_mid_stream_becomes_llm_error() -> None:
+    head = sse_stream().split("event: content_block_stop")[0]
+    error = sse("error", {"type": "error", "error": {"type": "overloaded_error", "message": "x"}})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, text=head + error)
+
+    with pytest.raises(LLMError):
+        await _drain(make_llm(handler))
+
+
+async def test_timeout_reaches_request() -> None:
+    seen: list[dict[str, object]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(dict(request.extensions["timeout"]))
+        return httpx.Response(200, json=message_json('{"score": 3, "note": "ok"}'))
+
+    await make_llm(handler).structured(schema=Verdict, **_stream_kwargs())  # type: ignore[arg-type]
+    assert seen[0] == {"connect": 60.0, "read": 60.0, "write": 60.0, "pool": 60.0}
+
+
+async def test_read_timeout_becomes_llm_error() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    llm = make_llm(handler)
+    with pytest.raises(LLMError):
+        await llm.structured(schema=Verdict, **_stream_kwargs())  # type: ignore[arg-type]
+    with pytest.raises(LLMError):
+        await _drain(llm)

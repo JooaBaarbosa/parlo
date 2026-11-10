@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import anthropic
+import httpx2
 from pydantic import BaseModel, ValidationError
 
 from parlo.llm.base import (
@@ -14,6 +15,8 @@ from parlo.llm.base import (
     Usage,
 )
 
+# Per-phase timeout (connect/read/write/pool); the read timeout applies per chunk,
+# so this is not a total deadline for a stream.
 REQUEST_TIMEOUT_SECONDS = 60.0
 
 
@@ -63,7 +66,7 @@ class AnthropicLLM:
                 async for text in stream.text_stream:
                     yield TextDelta(text)
                 final = await stream.get_final_message()
-        except anthropic.AnthropicError as exc:
+        except (anthropic.AnthropicError, httpx2.HTTPError) as exc:
             raise LLMError(str(exc)) from exc
         yield StreamDone(_usage(model, final.usage))
 
@@ -87,7 +90,7 @@ class AnthropicLLM:
             )
         except ValidationError as exc:
             raise LLMInvalidOutput(str(exc)) from exc
-        except anthropic.AnthropicError as exc:
+        except (anthropic.AnthropicError, httpx2.HTTPError) as exc:
             raise LLMError(str(exc)) from exc
         parsed = response.parsed_output
         if parsed is None:
