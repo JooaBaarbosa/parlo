@@ -191,5 +191,5 @@ de tentativa fazem o mesmo em sessões de conversa.
 - Escrita livre sem cenário ou tarefas geradas pelo LLM.
 - Mais de uma reescrita por item.
 - Correção em streaming.
-- Repetição espaçada (continua sendo o módulo 3).
+- Repetição espaçada (módulo 4; a leitura entrou como módulo 3, ver `2026-11-10-parlo-leitura-design.md`).
 - Voz e pronúncia.
