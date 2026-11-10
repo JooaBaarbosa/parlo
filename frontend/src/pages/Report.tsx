@@ -28,6 +28,8 @@ export default function Report() {
         if (!active) return
         if (e instanceof ApiError && e.code === "report_not_ready") {
           navigate(`/sessions/${id}`, { replace: true })
+        } else if (e instanceof ApiError && e.status === 401) {
+          navigate("/login", { replace: true })
         } else if (e instanceof ApiError && e.status === 404) {
           setError("Relatório não encontrado.")
         } else {
