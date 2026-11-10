@@ -17,7 +17,7 @@ from parlo.auth.models import Visitor
 from parlo.auth.passwords import hash_password, verify_password
 from parlo.auth.tokens import COOKIE_NAME, load_token, make_owner_token, make_visitor_token
 from parlo.cli import main
-from parlo.config import Settings
+from parlo.config import ModelPrice, Settings
 from parlo.sessions.models import LLMUsage
 
 PASSWORD = "correct horse battery staple"
@@ -290,6 +290,46 @@ async def test_concurrent_demo_starts_respect_ip_limit(
     assert sorted(r.status_code for r in results) == [201] * 3 + [429] * 5
 
 
+def test_validate_settings_requires_cost_config_for_anthropic(settings: Settings) -> None:
+    real = settings.model_copy(update={"secret_key": "x" * 32, "llm_provider": "anthropic"})
+    zero = ModelPrice(
+        input=Decimal(0), output=Decimal(5), cache_read=Decimal(0), cache_write=Decimal(0)
+    )
+    owner_price = settings.model_prices[settings.owner_model]
+    broken: list[dict[str, object]] = [
+        {"anthropic_api_key": ""},
+        {"model_prices": {settings.owner_model: owner_price}},
+        {"model_prices": {settings.demo_model: settings.model_prices[settings.demo_model]}},
+        {"model_prices": {**settings.model_prices, settings.demo_model: zero}},
+        {
+            "model_prices": {
+                **settings.model_prices,
+                settings.owner_model: owner_price.model_copy(update={"output": Decimal(0)}),
+            }
+        },
+    ]
+    for update in broken:
+        with pytest.raises(ValueError):
+            validate_settings(real.model_copy(update=update))
+    validate_settings(real)
+
+
+def test_validate_settings_fake_provider_needs_prices_but_allows_zero(settings: Settings) -> None:
+    zero = ModelPrice(
+        input=Decimal(0), output=Decimal(0), cache_read=Decimal(0), cache_write=Decimal(0)
+    )
+    validate_settings(
+        settings.model_copy(
+            update={
+                "anthropic_api_key": "",
+                "model_prices": {settings.owner_model: zero, settings.demo_model: zero},
+            }
+        )
+    )
+    with pytest.raises(ValueError):
+        validate_settings(settings.model_copy(update={"model_prices": {}}))
+
+
 def test_validate_settings_rejects_weak_secret_in_production_like_configs(
     settings: Settings,
 ) -> None:
@@ -308,3 +348,11 @@ def test_validate_settings_rejects_weak_secret_in_production_like_configs(
             update={"secret_key": "x" * 32, "cookie_secure": True, "llm_provider": "anthropic"}
         )
     )
+
+
+def test_env_example_boots_with_fake_provider() -> None:
+    example = Settings(_env_file=".env.example")
+
+    assert example.llm_provider == "fake"
+    assert example.secret_key == ""
+    validate_settings(example)

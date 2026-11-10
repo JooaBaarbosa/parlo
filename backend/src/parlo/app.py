@@ -39,6 +39,15 @@ def validate_settings(settings: Settings) -> None:
     weak = settings.secret_key == "change-me" or len(settings.secret_key) < 32
     if weak and (settings.cookie_secure or settings.llm_provider == "anthropic"):
         raise ValueError("PARLO_SECRET_KEY must be set to a random value of at least 32 characters")
+    # Every LLM call is priced (demo budget), so both models need an entry in the price table.
+    for model in (settings.owner_model, settings.demo_model):
+        price = settings.model_prices.get(model)
+        if price is None:
+            raise ValueError(f"PARLO_MODEL_PRICES has no entry for model {model!r}")
+        if settings.llm_provider == "anthropic" and (price.input <= 0 or price.output <= 0):
+            raise ValueError(f"PARLO_MODEL_PRICES must have positive prices for {model!r}")
+    if settings.llm_provider == "anthropic" and not settings.anthropic_api_key:
+        raise ValueError("ANTHROPIC_API_KEY must be set when PARLO_LLM_PROVIDER is anthropic")
 
 
 def create_app(settings: Settings | None = None, llm: LLMClient | None = None) -> FastAPI:
