@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from parlo.api import auth as auth_api
 from parlo.api import scenarios as scenarios_api
 from parlo.config import Settings, get_settings
 from parlo.db import make_engine, make_session_factory
@@ -37,6 +38,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None) -
         allow_headers=["*"],
     )
 
+    app.include_router(auth_api.router)
     app.include_router(scenarios_api.router)
 
     @app.get("/api/health")

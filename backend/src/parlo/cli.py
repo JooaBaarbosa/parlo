@@ -1,7 +1,9 @@
 import argparse
 import asyncio
+import getpass
 from pathlib import Path
 
+from parlo.auth.passwords import hash_password
 from parlo.config import get_settings
 from parlo.db import make_engine, make_session_factory
 from parlo.vocab.importer import import_words
@@ -31,6 +33,7 @@ def main(argv: list[str] | None = None) -> None:
     imp = sub.add_parser("import-words", help="Importa o CSV de vocabulario")
     imp.add_argument("csv_path", nargs="?", type=Path)
     imp.add_argument("--download", action="store_true", help="Baixa o CSV via kagglehub")
+    sub.add_parser("hash-password", help="Gera o hash argon2 para PARLO_OWNER_PASSWORD_HASH")
     args = parser.parse_args(argv)
 
     if args.command == "import-words":
@@ -39,6 +42,8 @@ def main(argv: list[str] | None = None) -> None:
         path: Path = _download() if args.download else args.csv_path
         count = asyncio.run(_import(path))
         print(f"{count} palavras importadas")
+    elif args.command == "hash-password":
+        print(hash_password(getpass.getpass("Senha: ")))
 
 
 if __name__ == "__main__":
