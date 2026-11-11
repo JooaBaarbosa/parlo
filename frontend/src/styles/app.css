@@ -428,3 +428,71 @@
 .empty-hint {
   color: var(--muted);
 }
+
+.writing-prompt {
+  display: grid;
+  gap: 0.25rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.writing-prompt p,
+.writing-prompt h2 {
+  margin: 0;
+}
+
+.writing-word {
+  font-family: var(--font-display);
+}
+
+.writing-example {
+  color: var(--muted);
+  font-style: italic;
+}
+
+.writing-sent {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.writing-sent .bubble {
+  margin: 0;
+}
+
+.writing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.writing-feedback {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.writing-feedback h3,
+.writing-feedback p {
+  margin: 0;
+}
+
+.writing-feedback h3 {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.verdict {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 700;
+}
+
+.verdict-work {
+  color: var(--danger);
+}
+
+.comment {
+  color: var(--muted);
+}
