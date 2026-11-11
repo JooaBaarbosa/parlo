@@ -10,6 +10,7 @@ import NotFound from "./pages/NotFound"
 import Privacy from "./pages/Privacy"
 import Report from "./pages/Report"
 import Terms from "./pages/Terms"
+import Writing from "./pages/Writing"
 
 export default function App() {
   return (
@@ -28,6 +29,7 @@ export default function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/sessions/new" element={<NewSession />} />
             <Route path="/sessions/:id" element={<Chat />} />
+            <Route path="/sessions/:id/writing" element={<Writing />} />
             <Route path="/sessions/:id/report" element={<Report />} />
             <Route path="/history" element={<History />} />
             <Route path="/privacidade" element={<Privacy />} />

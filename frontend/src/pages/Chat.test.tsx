@@ -23,6 +23,7 @@ vi.mock("../api/sse", () => ({ streamEvents: (...a: unknown[]) => streamMock(...
 function session(over: Partial<SessionDetail> = {}): SessionDetail {
   return {
     id: "s1",
+    kind: "conversation",
     scenario: { id: "c", title: "Standup", type: "practice" },
     level: "intermediate",
     status: "active",
@@ -30,6 +31,8 @@ function session(over: Partial<SessionDetail> = {}): SessionDetail {
     turn_limit: 30,
     messages: [{ id: 1, role: "tutor", content: "Hello!" }],
     analyses: [],
+    items: [],
+    writing_task: null,
     ...over,
   }
 }
@@ -43,6 +46,7 @@ function renderChat() {
     <MemoryRouter initialEntries={["/sessions/s1"]}>
       <Routes>
         <Route path="/sessions/:id" element={<Chat />} />
+        <Route path="/sessions/:id/writing" element={<p>Escrita</p>} />
         <Route path="/sessions/:id/report" element={<p>Relatório</p>} />
         <Route path="/" element={<p>Página inicial</p>} />
       </Routes>
@@ -180,6 +184,12 @@ describe("Chat", () => {
     )
     renderChat()
     expect(await screen.findByRole("button", { name: "Tentar de novo" })).toBeInTheDocument()
+  })
+
+  it("redirects writing sessions to the writing page", async () => {
+    getMock.mockResolvedValue(session({ kind: "writing" }))
+    renderChat()
+    expect(await screen.findByText("Escrita")).toBeInTheDocument()
   })
 
   it("identifies the demo for a visitor", async () => {

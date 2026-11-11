@@ -46,10 +46,13 @@ export default function History() {
         <ul className="session-list">
           {sessions.map((s) => {
             const finished = s.status === "finished"
+            const writing = s.kind === "writing"
+            const open = writing ? `/sessions/${s.id}/writing` : `/sessions/${s.id}`
             return (
               <li key={s.id}>
-                <Link to={finished ? `/sessions/${s.id}/report` : `/sessions/${s.id}`}>
+                <Link to={finished ? `/sessions/${s.id}/report` : open}>
                   <strong>{s.scenario_title}</strong>
+                  <span>{writing ? "Escrita" : "Conversa"}</span>
                   <span>{LEVEL_LABELS[s.level]}</span>
                   <span>{finished ? "Encerrada" : "Em andamento"}</span>
                   <time dateTime={s.created_at}>{dateFormat.format(new Date(s.created_at))}</time>
