@@ -3,6 +3,7 @@ import random
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -20,6 +21,9 @@ from parlo.api.schemas import (
     SessionOut,
     SessionSummaryOut,
     TurnIn,
+    WritingItemOut,
+    WritingTaskOut,
+    WritingWordOut,
 )
 from parlo.api.sse import format_event
 from parlo.auth.actors import Actor, get_actor, get_settings_dep, require_owner
@@ -44,6 +48,8 @@ from parlo.tutor.engine import (
     start_turn,
 )
 from parlo.vocab.selection import pick_target_words
+from parlo.writing import repository as writing_repo
+from parlo.writing.schemas import attempt_out
 
 router = APIRouter()
 
@@ -83,6 +89,7 @@ def _session_out(request: Request, session: SessionRow) -> SessionOut:
     return SessionOut.model_validate(
         {
             "id": session.id,
+            "kind": session.kind,
             "scenario": {"id": scenario.id, "title": scenario.title, "type": scenario.type},
             "level": session.level,
             "status": session.status,
@@ -122,7 +129,9 @@ async def create_session(
     mastered: set[int] = set()
     if actor.kind == "visitor":
         existing = await db.execute(
-            select(SessionRow.id).where(SessionRow.visitor_id == actor.visitor_id).limit(1)
+            select(SessionRow.id)
+            .where(SessionRow.visitor_id == actor.visitor_id, SessionRow.kind == body.kind)
+            .limit(1)
         )
         if existing.first() is not None:
             raise _conflict("demo_session_used")
@@ -143,6 +152,7 @@ async def create_session(
         scenario_id=scenario.id,
         level=body.level,
         word_ids=[w.id for w in words],
+        kind=body.kind,
     )
     created = await repo.get_session(db, row.id)
     assert created is not None
@@ -158,6 +168,7 @@ async def list_sessions(
         SessionSummaryOut.model_validate(
             {
                 "id": s.id,
+                "kind": s.kind,
                 "scenario_title": scenarios[s.scenario_id].title,
                 "level": s.level,
                 "status": s.status,
@@ -174,6 +185,14 @@ async def get_session(
 ) -> SessionDetailOut:
     session = await _owned_session(db, actor, session_id)
     base = _session_out(request, session)
+    if session.kind == "writing":
+        return SessionDetailOut(
+            **base.model_dump(),
+            messages=[],
+            analyses=[],
+            items=await _writing_items(db, session),
+            writing_task=_writing_task(request, session),
+        )
     messages = await repo.list_messages(db, session.id)
     hide_analyses = base.scenario.type == "interview" and session.status == "active"
     analyses = [] if hide_analyses else await repo.list_analyses(db, session.id)
@@ -189,6 +208,46 @@ async def get_session(
             )
             for a in analyses
         ],
+        items=[],
+        writing_task=None,
+    )
+
+
+async def _writing_items(db: AsyncSession, session: SessionRow) -> list[WritingItemOut]:
+    now = datetime.now(UTC)
+    words = {w.id: w for w in session.words}
+    names_by_id = {w.id: w.word for w in session.words}
+    items: list[WritingItemOut] = []
+    for item in await writing_repo.list_items(db, session.id):
+        word = words.get(item.word_id) if item.word_id is not None else None
+        items.append(
+            WritingItemOut.model_validate(
+                {
+                    "position": item.position,
+                    "kind": item.kind,
+                    "word": (
+                        WritingWordOut(
+                            id=word.id,
+                            word=word.word,
+                            ipa=word.ipa,
+                            definition=word.definition,
+                            example=word.examples[0] if word.examples else "",
+                        )
+                        if word is not None
+                        else None
+                    ),
+                    "attempts": [attempt_out(a, now, names_by_id) for a in item.attempts],
+                }
+            )
+        )
+    return items
+
+
+def _writing_task(request: Request, session: SessionRow) -> WritingTaskOut:
+    task = _scenarios(request)[session.scenario_id].writing_task
+    level = task.words[session.level]  # type: ignore[index]
+    return WritingTaskOut(
+        genre=task.genre, instruction=task.instruction, min_words=level.min, max_words=level.max
     )
 
 
@@ -281,9 +340,12 @@ async def _release_on_error(lock: TurnLock) -> AsyncIterator[None]:
 async def _locked_session(
     request: Request, db: AsyncSession, actor: Actor, session_id: uuid.UUID
 ) -> tuple[SessionRow, TurnLock]:
-    """Owned, active session reloaded under its turn lock. 409 turn_in_progress when another
-    turn or retry of the same session holds the lock."""
-    await _owned_session(db, actor, session_id)
+    """Owned, active conversation session reloaded under its turn lock. 409 wrong_session_kind
+    for a writing session (checked before locking); 409 turn_in_progress when another turn or
+    retry of the same session holds the lock."""
+    owned = await _owned_session(db, actor, session_id)
+    if owned.kind != "conversation":
+        raise _conflict("wrong_session_kind")
     lock = await try_turn_lock(request.app.state.engine, session_id)
     if lock is None:
         raise _conflict("turn_in_progress")

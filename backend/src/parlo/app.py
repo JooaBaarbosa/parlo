@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from parlo.api import auth as auth_api
 from parlo.api import scenarios as scenarios_api
 from parlo.api import sessions as sessions_api
+from parlo.api import writing as writing_api
 from parlo.config import Settings, get_settings
 from parlo.db import make_engine, make_session_factory
 from parlo.jobs.cleanup import purge_expired_visitors, purge_old_login_failures
@@ -99,6 +100,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None) -
     app.include_router(auth_api.router)
     app.include_router(scenarios_api.router)
     app.include_router(sessions_api.router)
+    app.include_router(writing_api.router)
 
     @app.get("/api/health")
     async def health() -> dict[str, str]:
