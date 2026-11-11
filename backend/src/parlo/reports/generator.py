@@ -39,6 +39,7 @@ class ScoreboardEntry(BaseModel):
 
 
 class Report(BaseModel):
+    kind: Literal["conversation"] = "conversation"
     session_id: uuid.UUID
     scenario: str
     scoreboard: list[ScoreboardEntry]
@@ -90,28 +91,33 @@ async def _generate_feedback(
     return feedback
 
 
+def scoreboard_entries(session: SessionRow, board: dict[int, WordStatus]) -> list[ScoreboardEntry]:
+    return [
+        ScoreboardEntry(
+            word_id=w.id,
+            word=w.word,
+            ipa=w.ipa,
+            definition=w.definition,
+            example=w.examples[0] if w.examples else "",
+            status=board[w.id],
+        )
+        for w in session.words
+    ]
+
+
 def _build_report(
     deps: TutorDeps,
     session: SessionRow,
     analyses: list[Analysis],
     feedback: ReportFeedback | None,
 ) -> Report:
-    board = compute_scoreboard([w.id for w in session.words], analyses)
+    ok = [a for a in analyses if a.status == "ok"]
+    board = compute_scoreboard([w.id for w in session.words], [a.word_usage for a in ok])
     return Report(
         session_id=session.id,
         scenario=deps.scenarios[session.scenario_id].title,
-        scoreboard=[
-            ScoreboardEntry(
-                word_id=w.id,
-                word=w.word,
-                ipa=w.ipa,
-                definition=w.definition,
-                example=w.examples[0] if w.examples else "",
-                status=board[w.id],
-            )
-            for w in session.words
-        ],
-        corrections_by_kind=group_corrections(analyses),
+        scoreboard=scoreboard_entries(session, board),
+        corrections_by_kind=group_corrections([a.corrections for a in ok]),
         feedback=feedback,
         unavailable_turns=sum(1 for a in analyses if a.status == "unavailable"),
     )
@@ -140,12 +146,13 @@ async def finish_and_report(deps: TutorDeps, session_id: uuid.UUID) -> Report:
             return _build_report(deps, session, analyses, _saved_feedback(session.report_feedback))
 
         scenario_type = deps.scenarios[session.scenario_id].type
-        board = compute_scoreboard([w.id for w in session.words], analyses)
+        ok = [a for a in analyses if a.status == "ok"]
+        board = compute_scoreboard([w.id for w in session.words], [a.word_usage for a in ok])
         summary = _summary(
             scenario_type,
             session,
             board,
-            group_corrections(analyses),
+            group_corrections([a.corrections for a in ok]),
             await repo.list_messages(db, session_id),
         )
         feedback = await _generate_feedback(deps, session, summary, scenario_type == "interview")

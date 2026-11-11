@@ -49,6 +49,7 @@ from parlo.tutor.engine import (
 )
 from parlo.vocab.selection import pick_target_words
 from parlo.writing import repository as writing_repo
+from parlo.writing.report import WritingReport, finish_writing_and_report
 from parlo.writing.schemas import attempt_out
 
 router = APIRouter()
@@ -390,17 +391,25 @@ async def retry_turn(
         return await _sse_response(retry_reply(deps, session), session, deps, lock)
 
 
+async def _report(deps: TutorDeps, session: SessionRow) -> Report | WritingReport:
+    if session.kind == "writing":
+        return await finish_writing_and_report(deps, session.id)
+    return await finish_and_report(deps, session.id)
+
+
 @router.post("/api/sessions/{session_id}/finish")
 async def finish_session(
     session_id: uuid.UUID, request: Request, db: DbDep, actor: ActorDep
-) -> Report:
+) -> Report | WritingReport:
     session = await _owned_session(db, actor, session_id)
-    return await finish_and_report(_deps(request), session.id)
+    return await _report(_deps(request), session)
 
 
 @router.get("/api/sessions/{session_id}/report")
-async def get_report(session_id: uuid.UUID, request: Request, db: DbDep, actor: ActorDep) -> Report:
+async def get_report(
+    session_id: uuid.UUID, request: Request, db: DbDep, actor: ActorDep
+) -> Report | WritingReport:
     session = await _owned_session(db, actor, session_id)
     if session.status != "finished":
         raise HTTPException(status_code=404, detail={"code": "report_not_ready"})
-    return await finish_and_report(_deps(request), session.id)
+    return await _report(_deps(request), session)

@@ -43,7 +43,7 @@ def test_scoreboard_correct_wins_over_incorrect() -> None:
         _analysis(usage=[(1, "used_correctly"), (2, "not_used"), (3, "not_used")]),
     ]
 
-    assert compute_scoreboard([1, 2, 3], analyses) == {
+    assert compute_scoreboard([1, 2, 3], [a.word_usage for a in analyses]) == {
         1: "used_correctly",
         2: "used_incorrectly",
         3: "not_used",
@@ -52,8 +52,9 @@ def test_scoreboard_correct_wins_over_incorrect() -> None:
 
 def test_scoreboard_ignores_unavailable_analyses() -> None:
     analyses = [_analysis("unavailable", [(1, "used_correctly")]), _analysis(usage=[])]
+    ok = [a.word_usage for a in analyses if a.status == "ok"]
 
-    assert compute_scoreboard([1], analyses) == {1: "not_used"}
+    assert compute_scoreboard([1], ok) == {1: "not_used"}
 
 
 def test_group_corrections_by_kind() -> None:
@@ -65,7 +66,7 @@ def test_group_corrections_by_kind() -> None:
     b = _analysis()
     b.corrections = [correction("grammar", "g2")]
 
-    grouped = group_corrections([a, b])
+    grouped = group_corrections([a.corrections, b.corrections])
 
     assert {k: [c.original for c in v] for k, v in grouped.items()} == {
         "grammar": ["g1", "g2"],
