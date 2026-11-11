@@ -2,6 +2,11 @@
 
 Parlo é um tutor de conversação em inglês feito para brasileiros que querem praticar no trabalho, em entrevistas e no dia a dia. Você escolhe um cenário e um nível, conversa com um tutor de IA que fala em inglês e recebe correções de gramática, vocabulário e naturalidade, com explicações em português. Cada sessão traz seis palavras-alvo de um vocabulário real para você usar na conversa, e ao final há um relatório com o placar das palavras e pontos de melhoria. Existe uma demo pública limitada (uma sessão por visitante, dados apagados em 24 horas) e um modo para o dono da instância, sem esse limite.
 
+## Módulos
+
+- Módulo 1, conversação: você conversa com o tutor, recebe correções a cada mensagem e um relatório ao final.
+- Módulo 2, produção escrita: na nova sessão, escolha o modo Escrita. Você escreve uma frase para cada palavra-alvo e, no fim, um texto curto que usa as palavras. Cada texto é corrigido pelo tutor, com versão melhorada e comentário em português, e você pode reescrever uma vez ou pular uma frase. O relatório mostra o placar das palavras, a seção Tarefa com as tentativas e as correções da sessão.
+
 ## Stack
 
 - Backend: Python 3.15, FastAPI, SQLAlchemy 2 assíncrono, Alembic, PostgreSQL 18, SDK da Anthropic, gerenciado com uv.
@@ -37,11 +42,11 @@ Em produção, o proxy reverso precisa sobrescrever o cabeçalho `X-Forwarded-Fo
 
 - Backend (Postgres do compose): `docker compose run --rm backend uv run pytest -v`, mais `uv run ruff check .` e `uv run mypy src`.
 - Frontend: `cd frontend && npm run check` (tipos, lint e testes) e `npm run build`.
-- E2E (Playwright, provider fake): suba o backend de teste com `docker compose --profile e2e up -d api` e rode `cd frontend && npx playwright install chromium && npx playwright test`. O Playwright constrói e serve o frontend com `vite preview` (porta 4173). Sem Docker, defina `PARLO_DATABASE_URL`, aplique as migrações, importe `backend/tests/data/e2e_words.csv` e deixe o Playwright iniciar o uvicorn (é o que o CI faz).
+- E2E (Playwright, provider fake, com os fluxos de conversa e de escrita): suba o backend de teste com `docker compose --profile e2e up -d api` e rode `cd frontend && npx playwright install chromium && npx playwright test`. O Playwright constrói e serve o frontend com `vite preview` (porta 4173). Sem Docker, defina `PARLO_DATABASE_URL`, aplique as migrações, importe `backend/tests/data/e2e_words.csv` e deixe o Playwright iniciar o uvicorn (é o que o CI faz).
 
 ## Evals
 
-Os evals da análise do tutor usam a API real e custam dinheiro. Precisam de `ANTHROPIC_API_KEY`. Veja [docs/evals.md](docs/evals.md).
+Os evals usam a API real e custam dinheiro. Precisam de `ANTHROPIC_API_KEY`. Há dois conjuntos: a análise dos turnos da conversa e a correção da escrita (`--suite writing`). Veja como rodar cada um em [docs/evals.md](docs/evals.md).
 
 ## Dataset e licença
 
@@ -51,3 +56,4 @@ O vocabulário vem do dataset [Oxford English Vocabulary (with IPA and Collocati
 
 - Especificação: [docs/superpowers/specs/2026-11-09-parlo-tutor-conversacao-design.md](docs/superpowers/specs/2026-11-09-parlo-tutor-conversacao-design.md)
 - Plano de implementação: [docs/superpowers/plans/2026-11-09-parlo-tutor-conversacao.md](docs/superpowers/plans/2026-11-09-parlo-tutor-conversacao.md)
+- Módulo 2 (escrita): [docs/superpowers/specs/2026-11-10-parlo-producao-escrita-design.md](docs/superpowers/specs/2026-11-10-parlo-producao-escrita-design.md)
