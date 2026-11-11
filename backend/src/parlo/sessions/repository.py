@@ -15,14 +15,17 @@ from parlo.sessions.models import (
     LLMUsage,
     Message,
     OwnerKind,
+    SessionKind,
     SessionRow,
     SessionWord,
     WordProgress,
 )
+from parlo.writing.models import WritingItem
 
 WordStatus = Literal["used_correctly", "used_incorrectly", "not_used"]
 
 MASTERED_THRESHOLD = 3
+WRITING_SENTENCE_COUNT = 6
 
 _COUNTER_BY_STATUS = {
     "used_correctly": "correct_count",
@@ -39,16 +42,30 @@ async def create_session(
     scenario_id: str,
     level: Level,
     word_ids: list[int],
+    kind: SessionKind = "conversation",
 ) -> SessionRow:
+    if kind == "writing" and len(word_ids) != WRITING_SENTENCE_COUNT:
+        raise ValueError(f"a writing session needs exactly {WRITING_SENTENCE_COUNT} words")
     row = SessionRow(
         owner_kind=owner_kind,
         visitor_id=visitor_id,
         scenario_id=scenario_id,
         level=level,
+        kind=kind,
     )
     db.add(row)
     await db.flush()
     db.add_all(SessionWord(session_id=row.id, word_id=wid) for wid in word_ids)
+    if kind == "writing":
+        db.add_all(
+            WritingItem(session_id=row.id, position=pos, kind="sentence", word_id=wid)
+            for pos, wid in enumerate(word_ids)
+        )
+        db.add(
+            WritingItem(
+                session_id=row.id, position=WRITING_SENTENCE_COUNT, kind="task", word_id=None
+            )
+        )
     await db.commit()
     return row
 

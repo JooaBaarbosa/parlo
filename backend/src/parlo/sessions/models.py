@@ -20,6 +20,7 @@ from parlo.db import Base
 from parlo.vocab.models import Word
 
 OwnerKind = Literal["owner", "visitor"]
+SessionKind = Literal["conversation", "writing"]
 
 
 class SessionRow(Base):
@@ -33,6 +34,7 @@ class SessionRow(Base):
     scenario_id: Mapped[str] = mapped_column(Text)
     level: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, default="active", server_default="active")
+    kind: Mapped[str] = mapped_column(Text, default="conversation", server_default="conversation")
     report_feedback: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

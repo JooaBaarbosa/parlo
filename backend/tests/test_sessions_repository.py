@@ -72,6 +72,21 @@ async def test_create_and_get_session_loads_words(db: AsyncSession) -> None:
     assert await repo.get_session(db, uuid.uuid4()) is None
 
 
+async def test_existing_rows_default_to_conversation(db: AsyncSession) -> None:
+    session_id = uuid.uuid4()
+    await db.execute(
+        text(
+            "INSERT INTO sessions (id, owner_kind, scenario_id, level) "
+            "VALUES (:id, 'owner', 'cafe', 'beginner')"
+        ),
+        {"id": session_id},
+    )
+    await db.commit()
+    loaded = await repo.get_session(db, session_id)
+    assert loaded is not None
+    assert loaded.kind == "conversation"
+
+
 async def test_add_message_assigns_sequential_positions(db: AsyncSession) -> None:
     session = await _owner_session(db)
     first = await repo.add_message(db, session.id, "tutor", "Hi!")
