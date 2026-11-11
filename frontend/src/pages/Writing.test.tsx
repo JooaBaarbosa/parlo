@@ -8,11 +8,12 @@ import Writing from "./Writing"
 
 const getMock = vi.fn()
 const postMock = vi.fn()
+let meKind = "owner"
 
 vi.mock("../api/client", async (orig) => ({
   ...(await orig<typeof import("../api/client")>()),
   api: {
-    get: (path: string) => (path === "/api/auth/me" ? Promise.resolve({ kind: "owner" }) : getMock(path)),
+    get: (path: string) => (path === "/api/auth/me" ? Promise.resolve({ kind: meKind }) : getMock(path)),
     post: (...a: unknown[]) => postMock(...a),
   },
 }))
@@ -77,6 +78,7 @@ async function type(text: string) {
 }
 
 beforeEach(() => {
+  meKind = "owner"
   getMock.mockReset()
   postMock.mockReset()
 })
@@ -192,6 +194,18 @@ describe("Writing", () => {
     await user.click(await screen.findByRole("button", { name: "Encerrar e ver relatório" }))
     expect(postMock).toHaveBeenCalledWith("/api/sessions/s1/finish")
     expect(await screen.findByText("Relatório")).toBeInTheDocument()
+  })
+
+  it("identifies the writing demo for a visitor", async () => {
+    meKind = "visitor"
+    getMock.mockResolvedValue(session())
+    renderWriting()
+    expect(
+      await screen.findByText(
+        "Demo: 1 sessão de escrita com 7 itens e uma reescrita por item. Os dados são apagados em 24 horas.",
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/turnos/)).not.toBeInTheDocument()
   })
 
   it("redirects home when loading returns 401", async () => {

@@ -36,7 +36,7 @@ describe("NewSession", () => {
   it("identifies the demo for a visitor", async () => {
     meKind = "visitor"
     renderPage()
-    expect(await screen.findByText("Demo: 1 sessão, até 8 turnos. Os dados são apagados em 24 horas.")).toBeInTheDocument()
+    expect(await screen.findByText("Demo: 1 sessão de conversa e 1 de escrita. Os dados são apagados em 24 horas.")).toBeInTheDocument()
   })
 
   it("shows no demo notice for the owner", async () => {
