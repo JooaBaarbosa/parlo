@@ -29,8 +29,9 @@ def writing_system(scenario: Scenario, level: Level, item_kind: ItemKind) -> Sys
         scope = (
             f"The learner wrote {_GENRE_LABEL[task.genre]} for this task, which should use "
             f"all the target words listed in the message:\n<task>\n{task.instruction}\n</task>\n"
-            f"The expected length at this level is {words.min} to {words.max} words. Mention "
-            "in the comment if the text is clearly shorter or longer than that range."
+            f"The expected length at this level is {words.min} to {words.max} words. In the "
+            "comment, also say whether the text followed the task instruction, whether the tone "
+            "suits the situation, and whether the length is within that range."
         )
     stable = f"""You review short texts written by a Brazilian learner of English.
 
@@ -60,8 +61,7 @@ improved_version: the whole text rewritten in English with your corrections appl
 learner's meaning and level.
 
 comment: one or two short sentences of encouragement and guidance, written in Brazilian \
-Portuguese (pt-BR). If a previous attempt and its feedback are provided, say what improved and \
-what is still missing compared to it. Do not use dashes as punctuation."""
+Portuguese (pt-BR). Do not use dashes as punctuation."""
     return SystemPrompt(stable=stable)
 
 
@@ -72,6 +72,10 @@ def writing_messages(
     if previous is not None:
         previous_text, previous_feedback = previous
         feedback_json = json.dumps(previous_feedback.model_dump(mode="json"), ensure_ascii=False)
-        parts.append(f"Previous attempt:\n{previous_text}\nPrevious feedback:\n{feedback_json}")
+        parts.append(
+            f"Previous attempt:\n{previous_text}\nPrevious feedback:\n{feedback_json}\n"
+            "In the comment, say what improved compared to the previous attempt and what "
+            "is still missing."
+        )
     parts.append(f"Text:\n{text}")
     return [ChatMessage(role="user", content="\n".join(parts))]

@@ -288,18 +288,19 @@ async def test_second_attempt_prompt_includes_previous_text_and_feedback(
 
     await evaluate_attempt(deps, session, item, second, first_done)
 
+    first_content = llm.calls[0]["messages"][0].content
     content = llm.calls[1]["messages"][0].content
-    assert content == (
-        "Target words: ticket\n"
-        "Previous attempt:\nI is at the ticket office.\n"
-        "Previous feedback:\n"
-        + content.split("Previous feedback:\n")[1].split("\nText:\n")[0]
-        + "\n"
-        "Text:\nI am at the ticket office."
+    assert "Previous attempt" not in first_content
+    assert "what improved" not in first_content
+    assert content.startswith(
+        "Target words: ticket\nPrevious attempt:\nI is at the ticket office.\n"
     )
+    assert content.endswith("\nText:\nI am at the ticket office.")
     assert "Primeiro comentario." in content
     assert '"suggestion": "I am"' in content
-    assert "what improved" in llm.calls[1]["system"].stable
+    assert '"word": "ticket"' in content  # word_id mapped back to the word
+    assert "what improved" in content
+    assert "what improved" not in llm.calls[1]["system"].stable
 
 
 async def test_task_prompt_includes_instruction_and_level_range(
@@ -320,6 +321,9 @@ async def test_task_prompt_includes_instruction_and_level_range(
     assert "Write a message booking a room for two nights." in task_system.stable
     assert "40 to 80 words" in task_system.stable
     assert task_system.volatile == ""
+    assert "followed the task instruction" in task_system.stable
+    assert "tone" in task_system.stable
+    assert "followed the task instruction" not in llm.calls[1]["system"].stable
     assert "Write a message booking" not in llm.calls[1]["system"].stable
 
 
