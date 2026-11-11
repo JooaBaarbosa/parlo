@@ -18,7 +18,7 @@ from parlo.llm.base import ChatMessage, LLMError, LLMInvalidOutput, SystemPrompt
 from parlo.llm.factory import make_llm
 from parlo.llm.fake import FakeLLM
 from parlo.llm.pricing import estimate_cost
-from parlo.scenarios.loader import Scenario
+from parlo.scenarios.loader import Scenario, WordRange, WritingTask
 from parlo.sessions import repository as repo
 from parlo.sessions.models import Analysis, LLMUsage, Message, SessionRow
 from parlo.tutor.analysis import Correction, TurnAnalysis, WordUsage
@@ -37,6 +37,12 @@ from parlo.tutor.engine import (
 from parlo.tutor.spend import DEMO_MAX_LLM_CALLS_PER_SESSION
 from parlo.vocab.models import Word
 
+WORDS = {
+    "beginner": WordRange(min=40, max=80),
+    "intermediate": WordRange(min=80, max=150),
+    "advanced": WordRange(min=120, max=200),
+}
+
 SCENARIOS = {
     "travel": Scenario(
         id="travel",
@@ -46,6 +52,7 @@ SCENARIOS = {
         categories=["Travel"],
         levels=["beginner", "intermediate", "advanced"],
         tutor_role="You are a hotel clerk.",
+        writing_task=WritingTask(genre="message", instruction="i", words=WORDS),
     ),
     "tech-interview": Scenario(
         id="tech-interview",
@@ -55,6 +62,7 @@ SCENARIOS = {
         categories=["Work"],
         levels=["beginner", "intermediate", "advanced"],
         tutor_role="You are an interviewer.",
+        writing_task=WritingTask(genre="answer", instruction="i", words=WORDS),
     ),
 }
 
