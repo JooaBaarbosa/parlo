@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
+from pydantic import BaseModel
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from starlette.types import Message
@@ -17,7 +18,7 @@ from parlo.app import create_app
 from parlo.auth.passwords import hash_password
 from parlo.auth.tokens import COOKIE_NAME
 from parlo.config import Settings
-from parlo.llm.base import LLMError, StreamDone, TextDelta
+from parlo.llm.base import LLMError, StreamDone, TextDelta, Usage
 from parlo.llm.fake import FakeLLM
 from parlo.scenarios.loader import Scenario
 from parlo.sessions import repository as repo
@@ -65,10 +66,16 @@ async def env(settings: Settings, engine: AsyncEngine, llm: FakeLLM) -> AsyncIte
             await c.aclose()
 
 
+def word_example(word: str) -> str:
+    """First dataset example seeded by `words`: even-numbered words have one, odd ones none."""
+    return f"I use {word} every day." if int(word[-1]) % 2 == 0 else ""
+
+
 @pytest.fixture
 async def words(db: AsyncSession) -> None:
     for level in ("beginner", "intermediate"):
         for i in range(8):
+            example = word_example(f"{level}{i}")
             db.add(
                 Word(
                     word=f"{level}{i}",
@@ -76,7 +83,7 @@ async def words(db: AsyncSession) -> None:
                     level=level,
                     categories=["Travel", "Work"],
                     definition=f"definition {level} {i}",
-                    examples=[],
+                    examples=[example, "Another example."] if example else [],
                     usage_notes="",
                     collocations=[],
                 )
@@ -98,8 +105,13 @@ async def visitor(env: Env) -> AsyncClient:
     return c
 
 
-async def new_session(c: AsyncClient, scenario: str = "travel", level: str = "beginner") -> str:
-    r = await c.post("/api/sessions", json={"scenario_id": scenario, "level": level})
+async def new_session(
+    c: AsyncClient, scenario: str = "travel", level: str = "beginner", kind: str | None = None
+) -> str:
+    body = {"scenario_id": scenario, "level": level}
+    if kind is not None:
+        body["kind"] = kind
+    r = await c.post("/api/sessions", json=body)
     assert r.status_code == 201, r.text
     return str(r.json()["id"])
 
@@ -403,7 +415,7 @@ async def test_retry_rejected_on_finished_session(env: Env, db: AsyncSession) ->
 
 
 class GatedLLM(FakeLLM):
-    """Blocks every reply stream until `gate` is set; `started` fires when one begins."""
+    """Blocks every LLM call until `gate` is set; `started` fires when one begins."""
 
     def __init__(self) -> None:
         super().__init__(responder=demo_responder)
@@ -415,6 +427,11 @@ class GatedLLM(FakeLLM):
         await self.gate.wait()
         async for chunk in super().stream_text(**kwargs):
             yield chunk
+
+    async def structured[T: BaseModel](self, **kwargs: Any) -> tuple[T, Usage]:
+        self.started.set()
+        await self.gate.wait()
+        return await super().structured(**kwargs)
 
 
 @pytest.mark.usefixtures("words")
@@ -579,3 +596,45 @@ async def test_request_db_session_closed_before_tutor_streams(
     assert turn.status_code == 200
     assert SpySession.instances  # the turn request did use a request session
     assert open_during_stream == [0]
+
+
+@pytest.mark.usefixtures("words")
+async def test_turn_on_writing_session_409_wrong_session_kind(
+    env: Env, engine: AsyncEngine
+) -> None:
+    c = await owner(env)
+    sid = await new_session(c, kind="writing")
+    # Holding the turn lock proves the kind is checked before the lock is taken.
+    lock = await try_turn_lock(engine, uuid.UUID(sid))
+    assert lock is not None
+    try:
+        turn = await c.post(f"/api/sessions/{sid}/turns", json={"text": "hi"})
+        retry = await c.post(f"/api/sessions/{sid}/turns/retry")
+    finally:
+        await lock.release()
+
+    assert turn.status_code == 409
+    assert turn.json() == {"detail": {"code": "wrong_session_kind"}}
+    assert retry.status_code == 409
+    assert retry.json() == {"detail": {"code": "wrong_session_kind"}}
+    assert env.llm.calls == []
+
+
+@pytest.mark.usefixtures("words")
+async def test_conversation_flow_still_works_with_kind_default(env: Env) -> None:
+    c = await owner(env)
+
+    created = await c.post("/api/sessions", json={"scenario_id": "travel", "level": "beginner"})
+    sid = created.json()["id"]
+    turn = await c.post(f"/api/sessions/{sid}/turns", json={"text": "I is happy"})
+    detail = (await c.get(f"/api/sessions/{sid}")).json()
+    listing = (await c.get("/api/sessions")).json()
+
+    assert created.status_code == 201
+    assert created.json()["kind"] == "conversation"
+    assert [n for n, _ in parse_sse(turn)][-2:] == ["tutor_done", "analysis"]
+    assert detail["kind"] == "conversation"
+    assert detail["items"] == []
+    assert detail["writing_task"] is None
+    assert len(detail["messages"]) == 2
+    assert [s["kind"] for s in listing] == ["conversation"]

@@ -4,14 +4,28 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from parlo.scenarios.loader import Level
+from parlo.scenarios.loader import Genre, Level
+from parlo.sessions.models import SessionKind
+from parlo.writing.engine import TASK_MAX_CHARS
+from parlo.writing.models import ItemKind
+from parlo.writing.schemas import AttemptOut, WritingFeedbackOut
+
+__all__ = ["AttemptOut", "WritingFeedbackOut"]
 
 TURN_MAX_CHARS = 2000
+
+
+def _strip_not_blank(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("text must not be blank")
+    return value
 
 
 class CreateSessionIn(BaseModel):
     scenario_id: str
     level: Level
+    kind: SessionKind = "conversation"
 
 
 class TurnIn(BaseModel):
@@ -20,10 +34,16 @@ class TurnIn(BaseModel):
     @field_validator("text")
     @classmethod
     def not_blank(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("text must not be blank")
-        return value
+        return _strip_not_blank(value)
+
+
+class AttemptIn(BaseModel):
+    text: str = Field(max_length=TASK_MAX_CHARS)
+
+    @field_validator("text")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        return _strip_not_blank(value)
 
 
 class ScenarioRef(BaseModel):
@@ -39,8 +59,27 @@ class TargetWordOut(BaseModel):
     definition: str
 
 
+class WritingWordOut(TargetWordOut):
+    example: str
+
+
+class WritingItemOut(BaseModel):
+    position: int
+    kind: ItemKind
+    word: WritingWordOut | None
+    attempts: list[AttemptOut]
+
+
+class WritingTaskOut(BaseModel):
+    genre: Genre
+    instruction: str
+    min_words: int
+    max_words: int
+
+
 class SessionOut(BaseModel):
     id: uuid.UUID
+    kind: SessionKind
     scenario: ScenarioRef
     level: Level
     status: str
@@ -64,10 +103,13 @@ class AnalysisOut(BaseModel):
 class SessionDetailOut(SessionOut):
     messages: list[MessageOut]
     analyses: list[AnalysisOut]
+    items: list[WritingItemOut]
+    writing_task: WritingTaskOut | None
 
 
 class SessionSummaryOut(BaseModel):
     id: uuid.UUID
+    kind: SessionKind
     scenario_title: str
     level: Level
     status: str
