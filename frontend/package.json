@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "check": "tsc --noEmit && eslint . && vitest run",
+    "check": "tsc -b && eslint . && vitest run",
     "test": "vitest run",
     "lint": "eslint ."
   },

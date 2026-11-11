@@ -19,6 +19,7 @@ vi.mock("../api/client", async (orig) => ({
 
 function report(over: Partial<ReportData> = {}): ReportData {
   return {
+    kind: "conversation",
     session_id: "s1",
     scenario: "Standup",
     scoreboard: [],
