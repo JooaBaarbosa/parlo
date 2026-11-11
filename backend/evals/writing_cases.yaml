@@ -79,7 +79,7 @@
   scenario_id: travel
   item_kind: task
   target_words: [reservation, arrive, luggage]
-  text: "Hello, I have a reservation under the name Silva for two nights. I will arrive late tonight, around midnight, because my flight is delayed. Could you please keep the reception open? I would also like a quiet room because I have a long trip tomorrow. My luggage is small, so I do not need any help. Thank you very much."
+  text: "Hello, I have a reservation under the name Silva for two nights, starting today. I will arrive late tonight, around midnight, because my flight is delayed. Could you please keep the reception open until I get there? I would also like a quiet room, because I have a long trip tomorrow and I need to sleep well. My luggage is small, so I do not need any help with it. If possible, I would like to have breakfast early, at seven o'clock, because I have a meeting in the city. Please let me know if you need any other information from me before I arrive. Thank you very much for your help, and I am sorry for the late message."
   expected_verdict: correct
   expected_usage: {reservation: used_correctly, arrive: used_correctly, luggage: used_correctly}
   must_flag: []
@@ -97,7 +97,7 @@
   scenario_id: work-meeting
   item_kind: task
   target_words: [decision, deadline, schedule]
-  text: "Hi team, thank you for the meeting today. We made a decision to launch the new feature in March. The deadline for the design is Friday, and Carla will schedule a review with the client. Please send me your notes until tomorrow, so I can share a summary. Best regards, Paulo."
+  text: "Hi team, thank you for the meeting today. It was a very useful conversation. We made a decision to launch the new feature in March, after the final tests with the client. The deadline for the design is Friday, and Carla will schedule a review with the client next week. Marcos will prepare the technical documentation, and Ana will update the project plan with the new dates. Please send me your notes until tomorrow, so I can share a complete summary with everyone. If you have any questions about your tasks, please write to me at any time. Best regards, Paulo."
   expected_verdict: needs_work
   expected_usage: {decision: used_correctly, deadline: used_correctly, schedule: used_correctly}
   must_flag: ["until tomorrow"]
@@ -106,7 +106,7 @@
   scenario_id: behavioral-interview
   item_kind: task
   target_words: [conflict, learn, deadline]
-  text: "Last year I had a conflict with a teammate about a deadline. He wanted to deliver the work early and I thought we needed more tests. I talked to him in private and we agreed on a new plan. I learned that listening is more important than win the discussion."
+  text: "Last year I had a conflict with a teammate about a deadline. He wanted to deliver the work early, and I thought we needed more tests before the release. At first we were both angry, and we stopped talking for two days. Then I decided to talk to him in private, and I asked him to explain his reasons. He was worried about the client, and I was worried about the quality. We agreed on a new plan with a small delivery first and the full delivery later. After this experience I learned that listening is more important than win the discussion. Now I always ask questions before I give my opinion."
   expected_verdict: needs_work
   expected_usage: {conflict: used_correctly, learn: used_correctly, deadline: used_correctly}
   must_flag: ["than win the discussion"]
