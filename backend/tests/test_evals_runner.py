@@ -1,7 +1,19 @@
 import yaml
-from evals.run import CASES_PATH, CaseScore, score_case, summarize
+from evals.run import (
+    CASES_PATH,
+    WRITING_CASES_PATH,
+    CaseScore,
+    WritingCaseScore,
+    score_case,
+    score_writing_case,
+    summarize,
+    summarize_writing,
+)
 
+from parlo.config import Settings
+from parlo.scenarios.loader import load_scenarios
 from parlo.tutor.analysis import Correction, TurnAnalysis, WordUsage
+from parlo.writing.engine import WritingFeedback
 
 CASE = {
     "id": "c1",
@@ -105,3 +117,97 @@ def test_cases_file_is_consistent() -> None:
     for c in cases:
         assert set(c["expected_usage"]) == set(c["target_words"])
         assert all(m in c["user_text"] for m in c["must_flag"]), c["id"]
+
+
+WRITING_CASE = {
+    "id": "w1",
+    "level": "intermediate",
+    "scenario_id": "work-meeting",
+    "item_kind": "sentence",
+    "target_words": ["deadline"],
+    "text": "We need to move the deadline for tomorrow.",
+    "expected_verdict": "needs_work",
+    "expected_usage": {"deadline": "used_correctly"},
+    "must_flag": ["for tomorrow"],
+}
+
+
+def _feedback(verdict: str, originals: list[str], usage: list[WordUsage]) -> WritingFeedback:
+    return WritingFeedback(
+        verdict=verdict,  # type: ignore[arg-type]
+        corrections=[_fix(o) for o in originals],
+        word_usage=usage,
+        improved_version="x",
+        comment="y",
+    )
+
+
+def test_writing_cases_file_is_valid() -> None:
+    cases = yaml.safe_load(WRITING_CASES_PATH.read_text(encoding="utf-8"))
+    scenarios = load_scenarios(Settings().scenarios_path)
+    assert len(cases) >= 12
+    assert len({c["id"] for c in cases}) == len(cases)
+    fields = {
+        "id",
+        "level",
+        "scenario_id",
+        "item_kind",
+        "target_words",
+        "text",
+        "expected_verdict",
+        "expected_usage",
+        "must_flag",
+    }
+    for c in cases:
+        assert set(c) == fields, c["id"]
+        assert c["scenario_id"] in scenarios, c["id"]
+        assert c["item_kind"] in ("sentence", "task"), c["id"]
+        assert c["expected_verdict"] in ("correct", "needs_work"), c["id"]
+        assert set(c["expected_usage"]) == set(c["target_words"]), c["id"]
+        assert all(m in c["text"] for m in c["must_flag"]), c["id"]
+        if c["item_kind"] == "sentence":
+            assert len(c["target_words"]) == 1, c["id"]
+        if c["expected_verdict"] == "correct":
+            assert c["must_flag"] == [], c["id"]
+    kinds = [(c["item_kind"], c["expected_verdict"]) for c in cases]
+    assert kinds.count(("sentence", "correct")) >= 4
+    assert kinds.count(("task", "correct")) >= 2
+    assert kinds.count(("task", "needs_work")) >= 2
+    wrong_target = [c for c in cases if "used_incorrectly" in c["expected_usage"].values()]
+    assert len(wrong_target) >= 4
+
+
+def test_score_writing_case_counts_verdict_and_usage() -> None:
+    feedback = _feedback(
+        "needs_work", ["for tomorrow"], [WordUsage(word="Deadline", status="used_correctly")]
+    )
+    score = score_writing_case(WRITING_CASE, feedback)
+    assert score == WritingCaseScore(
+        id="w1",
+        verdict_correct=True,
+        usage_correct=1,
+        usage_total=1,
+        flag_hit=1,
+        flag_total=1,
+    )
+
+    wrong = _feedback("correct", ["other"], [])  # missing word counts as not_used
+    score = score_writing_case(WRITING_CASE, wrong)
+    assert score.verdict_correct is False
+    assert score.usage_correct == 0
+    assert (score.flag_hit, score.flag_total) == (0, 1)
+
+
+def test_summarize_writing_totals_and_empty() -> None:
+    scores = [
+        WritingCaseScore("a", True, 1, 2, 1, 1),
+        WritingCaseScore("b", False, 1, 1, 0, 0),
+    ]
+    total = summarize_writing(scores)
+    assert total.verdict_accuracy == 1 / 2
+    assert total.usage_accuracy == 2 / 3
+    assert total.flag_recall == 1.0
+    empty = summarize_writing([])
+    assert empty.verdict_accuracy is None
+    assert empty.usage_accuracy is None
+    assert empty.flag_recall is None

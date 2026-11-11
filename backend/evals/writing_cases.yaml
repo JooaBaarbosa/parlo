@@ -1,0 +1,112 @@
+# Regra de rótulo (R17): erro na forma, tempo, concordância ou preposição regida da própria palavra-alvo
+# => used_incorrectly; erro em outro ponto do texto => used_correctly.
+# Casos de avaliação da escrita. expected_verdict: correct (sem problemas) ou needs_work.
+# must_flag: trechos que precisam aparecer em algum "original" das correções.
+- id: sentence-correct-luggage
+  level: beginner
+  scenario_id: travel
+  item_kind: sentence
+  target_words: [luggage]
+  text: "My luggage is very heavy."
+  expected_verdict: correct
+  expected_usage: {luggage: used_correctly}
+  must_flag: []
+- id: sentence-correct-agenda
+  level: intermediate
+  scenario_id: work-meeting
+  item_kind: sentence
+  target_words: [agenda]
+  text: "Let's review the agenda before we start the meeting."
+  expected_verdict: correct
+  expected_usage: {agenda: used_correctly}
+  must_flag: []
+- id: sentence-correct-appointment
+  level: intermediate
+  scenario_id: doctor-visit
+  item_kind: sentence
+  target_words: [appointment]
+  text: "I would like to book an appointment for Monday morning."
+  expected_verdict: correct
+  expected_usage: {appointment: used_correctly}
+  must_flag: []
+- id: sentence-correct-scalable
+  level: advanced
+  scenario_id: tech-interview
+  item_kind: sentence
+  target_words: [scalable]
+  text: "We redesigned the service so it would stay scalable under heavy traffic."
+  expected_verdict: correct
+  expected_usage: {scalable: used_correctly}
+  must_flag: []
+- id: sentence-wrong-form-reservation
+  level: beginner
+  scenario_id: travel
+  item_kind: sentence
+  target_words: [reservation]
+  text: "I made a reservations for two nights."
+  expected_verdict: needs_work
+  expected_usage: {reservation: used_incorrectly}
+  must_flag: ["a reservations"]
+- id: sentence-wrong-preposition-enjoy
+  level: intermediate
+  scenario_id: small-talk
+  item_kind: sentence
+  target_words: [enjoy]
+  text: "I enjoyed of the party a lot."
+  expected_verdict: needs_work
+  expected_usage: {enjoy: used_incorrectly}
+  must_flag: ["enjoyed of"]
+- id: sentence-wrong-tense-attend
+  level: intermediate
+  scenario_id: work-meeting
+  item_kind: sentence
+  target_words: [attend]
+  text: "Yesterday I attend the meeting with the client."
+  expected_verdict: needs_work
+  expected_usage: {attend: used_incorrectly}
+  must_flag: ["I attend"]
+- id: sentence-wrong-number-symptom
+  level: intermediate
+  scenario_id: doctor-visit
+  item_kind: sentence
+  target_words: [symptom]
+  text: "I have had a fever and other symptom since Monday."
+  expected_verdict: needs_work
+  expected_usage: {symptom: used_incorrectly}
+  must_flag: ["other symptom"]
+- id: task-correct-hotel-message
+  level: intermediate
+  scenario_id: travel
+  item_kind: task
+  target_words: [reservation, arrive, luggage]
+  text: "Hello, I have a reservation under the name Silva for two nights. I will arrive late tonight, around midnight, because my flight is delayed. Could you please keep the reception open? I would also like a quiet room because I have a long trip tomorrow. My luggage is small, so I do not need any help. Thank you very much."
+  expected_verdict: correct
+  expected_usage: {reservation: used_correctly, arrive: used_correctly, luggage: used_correctly}
+  must_flag: []
+- id: task-correct-friend-message
+  level: beginner
+  scenario_id: small-talk
+  item_kind: task
+  target_words: [weekend, movie, invite]
+  text: "Hi Ana! My weekend was great. On Saturday I watched a movie with my brother and it was very funny. On Sunday I cooked lunch for my family. Do you want to come to my house next Saturday? I invite you to watch another movie. Tell me if you can come!"
+  expected_verdict: correct
+  expected_usage: {weekend: used_correctly, movie: used_correctly, invite: used_correctly}
+  must_flag: []
+- id: task-error-elsewhere-meeting-email
+  level: intermediate
+  scenario_id: work-meeting
+  item_kind: task
+  target_words: [decision, deadline, schedule]
+  text: "Hi team, thank you for the meeting today. We made a decision to launch the new feature in March. The deadline for the design is Friday, and Carla will schedule a review with the client. Please send me your notes until tomorrow, so I can share a summary. Best regards, Paulo."
+  expected_verdict: needs_work
+  expected_usage: {decision: used_correctly, deadline: used_correctly, schedule: used_correctly}
+  must_flag: ["until tomorrow"]
+- id: task-error-elsewhere-conflict-answer
+  level: intermediate
+  scenario_id: behavioral-interview
+  item_kind: task
+  target_words: [conflict, learn, deadline]
+  text: "Last year I had a conflict with a teammate about a deadline. He wanted to deliver the work early and I thought we needed more tests. I talked to him in private and we agreed on a new plan. I learned that listening is more important than win the discussion."
+  expected_verdict: needs_work
+  expected_usage: {conflict: used_correctly, learn: used_correctly, deadline: used_correctly}
+  must_flag: ["than win the discussion"]

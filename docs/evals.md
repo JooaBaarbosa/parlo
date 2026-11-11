@@ -32,3 +32,28 @@ docker compose run --rm -e ANTHROPIC_API_KEY backend uv run python -m evals.run 
 
 | data | modelo | acurácia word_usage | recall must_flag | falso positivo |
 | --- | --- | --- | --- | --- |
+
+## Evals da escrita
+
+Os 12 casos de `backend/evals/writing_cases.yaml` rodam o mesmo prompt de correção usado em
+produção (`writing_system` e `writing_messages`, sem tentativa anterior) e o schema
+`WritingFeedback`, sem banco. Cada caso traz `level`, `scenario_id` (um cenário de
+`scenarios.yaml`), `item_kind` (`sentence` ou `task`), `target_words`, `text`, `expected_verdict`,
+`expected_usage` e `must_flag`. A cobertura: 4 frases corretas, 4 frases com erro na palavra-alvo,
+2 tarefas corretas e 2 tarefas com erro em outro ponto e uso certo das palavras (a regra de
+rótulo acima vale igual).
+
+Métricas:
+
+- **Acerto do veredito:** fração dos casos em que `verdict` coincide com `expected_verdict`.
+- **Acurácia de word_usage:** igual à da conversa.
+- **Recall de must_flag:** igual ao da conversa.
+
+```
+docker compose run --rm -e ANTHROPIC_API_KEY backend uv run python -m evals.run --model <id> --suite writing
+```
+
+`--suite` aceita `conversation` (padrão) e `writing`.
+
+| data | modelo | acerto do veredito | acurácia word_usage | recall must_flag |
+| --- | --- | --- | --- | --- |
