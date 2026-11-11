@@ -2,9 +2,10 @@ import { useEffect, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { Info, Plus } from "lucide-react"
 import { api, ApiError } from "../api/client"
-import type { CorrectionKind, Me, Report as ReportData } from "../api/types"
+import type { AnyReport, Correction, CorrectionKind, Me, Report as ReportData, WritingReport } from "../api/types"
 import CorrectionBlock from "../components/CorrectionBlock"
 import Scoreboard from "../components/Scoreboard"
+import WritingFeedbackBlock from "../components/WritingFeedbackBlock"
 
 const KINDS: { kind: CorrectionKind; title: string }[] = [
   { kind: "grammar", title: "Gramática" },
@@ -15,14 +16,14 @@ const KINDS: { kind: CorrectionKind; title: string }[] = [
 export default function Report() {
   const { id = "" } = useParams()
   const navigate = useNavigate()
-  const [report, setReport] = useState<ReportData | null>(null)
+  const [report, setReport] = useState<AnyReport | null>(null)
   const [visitor, setVisitor] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
     api
-      .get<ReportData>(`/api/sessions/${id}/report`)
+      .get<AnyReport>(`/api/sessions/${id}/report`)
       .then((data) => active && setReport(data))
       .catch((e) => {
         if (!active) return
@@ -53,16 +54,77 @@ export default function Report() {
     )
   if (!report) return <p>Carregando relatório...</p>
 
-  const interview = report.feedback?.interview
-  const noCorrections = KINDS.every(({ kind }) => (report.corrections_by_kind[kind] ?? []).length === 0)
+  if (report.kind === "writing") return <WritingReportView report={report} visitor={visitor} />
+  return <ConversationReportView report={report} visitor={visitor} />
+}
+
+function DemoNotice() {
+  return (
+    <p className="notice">
+      <Info size={18} aria-hidden="true" /> Esta é uma demo. Os dados desta sessão são apagados em 24 horas.
+    </p>
+  )
+}
+
+function CorrectionsSection({ byKind }: { byKind: Record<string, Correction[]> }) {
+  const noCorrections = KINDS.every(({ kind }) => (byKind[kind] ?? []).length === 0)
+  return (
+    <section>
+      <h2>Correções</h2>
+      {KINDS.map(({ kind, title }) => {
+        const items = byKind[kind] ?? []
+        if (items.length === 0) return null
+        return (
+          <section key={kind} aria-label={title}>
+            <h3>{title}</h3>
+            <CorrectionBlock analysis={{ status: "ok", corrections: items }} />
+          </section>
+        )
+      })}
+      {noCorrections && <p>Nenhuma correção nesta sessão.</p>}
+    </section>
+  )
+}
+
+function WritingReportView({ report, visitor }: { report: WritingReport; visitor: boolean }) {
+  const missing = report.items_without_feedback
   return (
     <article className="report">
       <h1>Relatório: {report.scenario}</h1>
-      {visitor && (
-        <p className="notice">
-          <Info size={18} aria-hidden="true" /> Esta é uma demo. Os dados desta sessão são apagados em 24 horas.
-        </p>
+      {visitor && <DemoNotice />}
+      {missing > 0 && (
+        <p className="notice">{missing === 1 ? "1 item ficou sem correção." : `${missing} itens ficaram sem correção.`}</p>
       )}
+      <section>
+        <h2>Palavras-alvo</h2>
+        <Scoreboard entries={report.scoreboard} />
+      </section>
+      <section>
+        <h2>Tarefa</h2>
+        <p>{report.task.instruction}</p>
+        {report.task.attempts.map((attempt) => (
+          <section key={attempt.attempt} aria-label={`Tentativa ${attempt.attempt}`}>
+            <h3>Tentativa {attempt.attempt}</h3>
+            <blockquote>{attempt.text}</blockquote>
+            <WritingFeedbackBlock attempt={attempt} />
+          </section>
+        ))}
+      </section>
+      <CorrectionsSection byKind={report.corrections_by_kind} />
+      <Link to="/sessions/new" className="btn">
+        <Plus size={18} aria-hidden="true" />
+        Nova sessão de escrita
+      </Link>
+    </article>
+  )
+}
+
+function ConversationReportView({ report, visitor }: { report: ReportData; visitor: boolean }) {
+  const interview = report.feedback?.interview
+  return (
+    <article className="report">
+      <h1>Relatório: {report.scenario}</h1>
+      {visitor && <DemoNotice />}
       {report.unavailable_turns > 0 && (
         <p className="notice">
           {report.unavailable_turns === 1
@@ -74,20 +136,7 @@ export default function Report() {
         <h2>Palavras-alvo</h2>
         <Scoreboard entries={report.scoreboard} />
       </section>
-      <section>
-        <h2>Correções</h2>
-        {KINDS.map(({ kind, title }) => {
-          const items = report.corrections_by_kind[kind] ?? []
-          if (items.length === 0) return null
-          return (
-            <section key={kind} aria-label={title}>
-              <h3>{title}</h3>
-              <CorrectionBlock analysis={{ status: "ok", corrections: items }} />
-            </section>
-          )
-        })}
-        {noCorrections && <p>Nenhuma correção nesta sessão.</p>}
-      </section>
+      <CorrectionsSection byKind={report.corrections_by_kind} />
       {report.feedback ? (
         <section>
           <h2>Pontos de melhoria</h2>
