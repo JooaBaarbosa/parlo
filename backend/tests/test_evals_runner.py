@@ -167,6 +167,9 @@ def test_writing_cases_file_is_valid() -> None:
         assert all(m in c["text"] for m in c["must_flag"]), c["id"]
         if c["item_kind"] == "sentence":
             assert len(c["target_words"]) == 1, c["id"]
+        if c["item_kind"] == "task":
+            limits = scenarios[c["scenario_id"]].writing_task.words[c["level"]]
+            assert limits.min <= len(c["text"].split()) <= limits.max, c["id"]
         if c["expected_verdict"] == "correct":
             assert c["must_flag"] == [], c["id"]
     kinds = [(c["item_kind"], c["expected_verdict"]) for c in cases]
