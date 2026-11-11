@@ -35,6 +35,7 @@ export default function Home() {
         <p className="lead">
           Feito para brasileiros que querem falar inglês no trabalho, em entrevistas e no dia a dia.
           Você conversa, o tutor corrige e cada sessão traz seis palavras para você usar.
+          Se preferir, treine por escrito: uma frase para cada palavra e um texto curto no final, com correção.
         </p>
         <div className="actions">
           {me?.kind === "owner" ? (
