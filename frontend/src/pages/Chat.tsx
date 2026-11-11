@@ -39,6 +39,10 @@ export default function Chat() {
 
   const apply = useCallback(
     (data: SessionDetail) => {
+    if (data.kind === "writing") {
+      navigate(`/sessions/${id}/writing`, { replace: true })
+      return
+    }
     if (data.status === "finished") {
       navigate(`/sessions/${id}/report`, { replace: true })
       return

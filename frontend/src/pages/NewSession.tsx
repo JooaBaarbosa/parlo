@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom"
 import { Loader2, Play } from "lucide-react"
 import DemoNotice from "../components/DemoNotice"
 import { api, ApiError } from "../api/client"
-import { LEVEL_LABELS, type Level, type Scenario, type ScenarioType, type SessionOut } from "../api/types"
+import { LEVEL_LABELS, type Level, type Scenario, type ScenarioType, type SessionKind, type SessionOut } from "../api/types"
 
 const START_ERRORS: Record<string, string> = {
   demo_session_used: "Você já usou sua sessão de demonstração. Entre com sua conta para praticar mais.",
@@ -15,11 +15,17 @@ const GROUPS: { type: ScenarioType; title: string }[] = [
   { type: "interview", title: "Entrevista" },
 ]
 
+const MODES: { kind: SessionKind; title: string }[] = [
+  { kind: "conversation", title: "Conversa" },
+  { kind: "writing", title: "Escrita" },
+]
+
 export default function NewSession() {
   const navigate = useNavigate()
   const [scenarios, setScenarios] = useState<Scenario[] | null>(null)
   const [scenarioId, setScenarioId] = useState<string | null>(null)
   const [level, setLevel] = useState<Level>("intermediate")
+  const [kind, setKind] = useState<SessionKind>("conversation")
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -47,8 +53,8 @@ export default function NewSession() {
     setPending(true)
     setError(null)
     try {
-      const session = await api.post<SessionOut>("/api/sessions", { scenario_id: selected.id, level })
-      navigate(`/sessions/${session.id}`)
+      const session = await api.post<SessionOut>("/api/sessions", { scenario_id: selected.id, level, kind })
+      navigate(kind === "writing" ? `/sessions/${session.id}/writing` : `/sessions/${session.id}`)
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined
       setError((code && START_ERRORS[code]) || "Não foi possível iniciar a sessão. Tente novamente.")
@@ -63,6 +69,17 @@ export default function NewSession() {
       {scenarios === null && !error && <p>Carregando cenários...</p>}
       {scenarios && (
         <>
+          <fieldset className="scenario-group">
+            <legend>Modo</legend>
+            {MODES.map((m) => (
+              <label key={m.kind} className="scenario-option">
+                <input type="radio" name="mode" checked={kind === m.kind} onChange={() => setKind(m.kind)} />
+                <span>
+                  <strong>{m.title}</strong>
+                </span>
+              </label>
+            ))}
+          </fieldset>
           {GROUPS.map(({ type, title }) => {
             const items = scenarios.filter((s) => s.type === type)
             if (items.length === 0) return null

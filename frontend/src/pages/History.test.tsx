@@ -36,8 +36,8 @@ describe("History", () => {
 
   it("links finished sessions to report", async () => {
     resolveWith([
-      { id: "a", scenario_title: "Standup", level: "intermediate", status: "finished", created_at: "2026-11-09T12:00:00Z" },
-      { id: "b", scenario_title: "Cafe", level: "beginner", status: "active", created_at: "2026-11-09T13:00:00Z" },
+      { id: "a", kind: "conversation", scenario_title: "Standup", level: "intermediate", status: "finished", created_at: "2026-11-09T12:00:00Z" },
+      { id: "b", kind: "conversation", scenario_title: "Cafe", level: "beginner", status: "active", created_at: "2026-11-09T13:00:00Z" },
     ])
     renderHistory()
     const done = await screen.findByRole("link", { name: /Standup/ })
@@ -47,6 +47,22 @@ describe("History", () => {
     const active = screen.getByRole("link", { name: /Cafe/ })
     expect(active).toHaveAttribute("href", "/sessions/b")
     expect(active).toHaveTextContent("Em andamento")
+  })
+
+  it("labels the mode and links writing sessions to the writing page", async () => {
+    resolveWith([
+      { id: "w", kind: "writing", scenario_title: "Email", level: "beginner", status: "active", created_at: "2026-11-09T13:00:00Z" },
+      { id: "c", kind: "conversation", scenario_title: "Cafe", level: "beginner", status: "active", created_at: "2026-11-09T13:00:00Z" },
+      { id: "d", kind: "writing", scenario_title: "Carta", level: "beginner", status: "finished", created_at: "2026-11-09T13:00:00Z" },
+    ])
+    renderHistory()
+    const writing = await screen.findByRole("link", { name: /Email/ })
+    expect(writing).toHaveAttribute("href", "/sessions/w/writing")
+    expect(writing).toHaveTextContent("Escrita")
+    const conversation = screen.getByRole("link", { name: /Cafe/ })
+    expect(conversation).toHaveAttribute("href", "/sessions/c")
+    expect(conversation).toHaveTextContent("Conversa")
+    expect(screen.getByRole("link", { name: /Carta/ })).toHaveAttribute("href", "/sessions/d/report")
   })
 
   it("offers a new session", async () => {

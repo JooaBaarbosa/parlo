@@ -7,6 +7,10 @@ export const LEVEL_LABELS: Record<Level, string> = {
 }
 
 export type ScenarioType = "practice" | "interview"
+export type SessionKind = "conversation" | "writing"
+export type ItemKind = "sentence" | "task"
+export type AttemptStatus = "pending" | "ok" | "failed"
+export type Genre = "email" | "message" | "answer" | "paragraph"
 export type WordStatus = "used_correctly" | "used_incorrectly" | "not_used"
 export type CorrectionKind = "grammar" | "vocab" | "naturalness"
 
@@ -37,6 +41,7 @@ export interface TargetWord {
 
 export interface SessionOut {
   id: string
+  kind: SessionKind
   scenario: ScenarioRef
   level: Level
   status: string
@@ -69,13 +74,54 @@ export interface AnalysisOut {
   word_usage: WordUsage[]
 }
 
+export interface WritingWordUsage {
+  word: string
+  status: WordStatus
+}
+
+export interface WritingFeedback {
+  verdict: "correct" | "needs_work"
+  corrections: Correction[]
+  word_usage: WritingWordUsage[]
+  improved_version: string
+  comment: string
+}
+
+export interface Attempt {
+  attempt: number
+  text: string
+  status: AttemptStatus
+  feedback: WritingFeedback | null
+}
+
+export interface WritingWord extends TargetWord {
+  example: string
+}
+
+export interface WritingItem {
+  position: number
+  kind: ItemKind
+  word: WritingWord | null
+  attempts: Attempt[]
+}
+
+export interface WritingTask {
+  genre: Genre
+  instruction: string
+  min_words: number
+  max_words: number
+}
+
 export interface SessionDetail extends SessionOut {
   messages: Message[]
   analyses: AnalysisOut[]
+  items: WritingItem[]
+  writing_task: WritingTask | null
 }
 
 export interface SessionSummary {
   id: string
+  kind: SessionKind
   scenario_title: string
   level: Level
   status: string
@@ -103,6 +149,7 @@ export interface ReportFeedback {
 }
 
 export interface Report {
+  kind: "conversation"
   session_id: string
   scenario: string
   scoreboard: ScoreboardEntry[]
@@ -110,6 +157,23 @@ export interface Report {
   feedback: ReportFeedback | null
   unavailable_turns: number
 }
+
+export interface WritingTaskResult {
+  instruction: string
+  attempts: Attempt[]
+}
+
+export interface WritingReport {
+  kind: "writing"
+  session_id: string
+  scenario: string
+  scoreboard: ScoreboardEntry[]
+  corrections_by_kind: Record<string, Correction[]>
+  task: WritingTaskResult
+  items_without_feedback: number
+}
+
+export type AnyReport = Report | WritingReport
 
 export type TurnEvent =
   | { type: "tutor_delta"; text: string }
