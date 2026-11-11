@@ -206,7 +206,7 @@ export default function Chat() {
           Encerrar e ver relatório
         </button>
       </header>
-      <DemoNotice />
+      <DemoNotice kind="conversation" />
       {isInterview && <p className="notice">Modo entrevista: as correções aparecem no relatório final.</p>}
       <div className="chat-layout">
         <TargetWords words={session.target_words} usedIds={usedIds} />

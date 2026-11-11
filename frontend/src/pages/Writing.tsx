@@ -174,7 +174,7 @@ export default function Writing() {
           Encerrar e ver relatório
         </button>
       </header>
-      <DemoNotice />
+      <DemoNotice kind="writing" />
       <div className="chat-layout">
         {isTask && <TargetWords words={session.target_words} usedIds={new Set()} />}
         <div className="chat-main">
