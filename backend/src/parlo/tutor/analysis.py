@@ -1,4 +1,4 @@
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel
 
@@ -22,11 +22,16 @@ class TurnAnalysis(BaseModel):
     word_usage: list[WordUsage]
 
 
+class HasWordUsage(Protocol):
+    @property
+    def word_usage(self) -> list[WordUsage]: ...
+
+
 def _key(word: str) -> str:
     return word.strip().lower()
 
 
-def normalize_word_usage(analysis: TurnAnalysis, targets: dict[str, int]) -> list[dict[str, Any]]:
+def normalize_word_usage(analysis: HasWordUsage, targets: dict[str, int]) -> list[dict[str, Any]]:
     """One entry per target word: unknown words are dropped, missing targets become not_used."""
     reported: dict[str, WordStatus] = {}
     for usage in analysis.word_usage:

@@ -335,26 +335,56 @@ async def _retry_analysis_in_background(
     await _save_ok(deps, ctx, message_id, analysis)
 
 
+def _demo_corrections(text: str) -> list[Correction]:
+    if "I is" not in text:
+        return []
+    return [
+        Correction(
+            original="I is",
+            suggestion="I am",
+            kind="grammar",
+            explanation='Com o pronome "I", o verbo "to be" fica "am": "I am".',
+        )
+    ]
+
+
+def _demo_writing_feedback(messages: list[ChatMessage]) -> BaseModel:
+    """Reads the fixed `Target words:` / `Text:` format of `writing_messages`."""
+    from parlo.writing.engine import WritingFeedback
+
+    content = messages[-1].content
+    first_line = content.split("\n", 1)[0]
+    targets = [w.strip() for w in first_line.removeprefix("Target words:").split(",") if w.strip()]
+    marker = "\nText:\n"
+    text = content[content.rfind(marker) + len(marker) :] if marker in content else ""
+    corrections = _demo_corrections(text)
+    lowered = text.lower()
+    improved = text
+    for c in corrections:
+        improved = improved.replace(c.original, c.suggestion)
+    return WritingFeedback(
+        verdict="needs_work" if corrections else "correct",
+        corrections=corrections,
+        word_usage=[
+            WordUsage(word=w, status="used_correctly" if w.lower() in lowered else "not_used")
+            for w in targets
+        ],
+        improved_version=improved,
+        comment="Correção automática da demonstração.",
+    )
+
+
 def demo_responder(schema: type[BaseModel], messages: list[ChatMessage]) -> BaseModel:
     """Deterministic structured answers for the `fake` provider (local demo and e2e)."""
     # Imported here because the generator module imports this one.
     from parlo.reports.generator import INTERVIEW_MARKER, InterviewAssessment, ReportFeedback
+    from parlo.writing.engine import WritingFeedback
 
     if schema is TurnAnalysis:
         last_user = next((m.content for m in reversed(messages) if m.role == "user"), "")
-        corrections = (
-            [
-                Correction(
-                    original="I is",
-                    suggestion="I am",
-                    kind="grammar",
-                    explanation='Com o pronome "I", o verbo "to be" fica "am": "I am".',
-                )
-            ]
-            if "I is" in last_user
-            else []
-        )
-        return TurnAnalysis(corrections=corrections, word_usage=[])
+        return TurnAnalysis(corrections=_demo_corrections(last_user), word_usage=[])
+    if schema is WritingFeedback:
+        return _demo_writing_feedback(messages)
     if schema is ReportFeedback:
         interview = (
             InterviewAssessment(
