@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "../api/client"
-import type { Report as ReportData } from "../api/types"
+import type { AnyReport, Report as ReportData, WritingReport } from "../api/types"
 import Report from "./Report"
 
 // Plain function instead of vi.fn: the spy wrapper leaves a rejected promise unhandled.
@@ -34,7 +34,7 @@ function report(over: Partial<ReportData> = {}): ReportData {
   }
 }
 
-function resolveWith(r: ReportData) {
+function resolveWith(r: AnyReport) {
   reportImpl = async () => r
 }
 function rejectWith(e: unknown) {
@@ -53,6 +53,37 @@ function renderReport() {
       </Routes>
     </MemoryRouter>,
   )
+}
+
+function writingReport(over: Partial<WritingReport> = {}): WritingReport {
+  return {
+    kind: "writing",
+    session_id: "s1",
+    scenario: "Email ao chefe",
+    scoreboard: [],
+    corrections_by_kind: {
+      grammar: [{ original: "I goed", suggestion: "I went", kind: "grammar", explanation: "Passado irregular." }],
+    },
+    task: {
+      instruction: "Escreva um email pedindo folga.",
+      attempts: [
+        {
+          attempt: 1,
+          text: "I goed home.",
+          status: "ok",
+          feedback: {
+            verdict: "needs_work",
+            corrections: [{ original: "I goed", suggestion: "I went", kind: "grammar", explanation: "Passado irregular." }],
+            word_usage: [],
+            improved_version: "I went home.",
+            comment: "",
+          },
+        },
+      ],
+    },
+    items_without_feedback: 0,
+    ...over,
+  }
 }
 
 describe("Report", () => {
@@ -133,5 +164,42 @@ describe("Report", () => {
     rejectWith(new ApiError(404, "session_not_found"))
     renderReport()
     expect(await screen.findByRole("alert")).toHaveTextContent("Relatório não encontrado.")
+  })
+
+  describe("writing variant", () => {
+    it("shows the task, each attempt with feedback and the new writing session link", async () => {
+      resolveWith(writingReport())
+      renderReport()
+      expect(await screen.findByRole("heading", { name: "Tarefa" })).toBeInTheDocument()
+      expect(screen.getByText("Escreva um email pedindo folga.")).toBeInTheDocument()
+      const attempt = screen.getByRole("region", { name: "Tentativa 1" })
+      expect(within(attempt).getByText("I goed home.")).toBeInTheDocument()
+      expect(within(attempt).getByText("Precisa de ajuste")).toBeInTheDocument()
+      expect(within(attempt).getByText("I went home.")).toBeInTheDocument()
+      expect(screen.getByRole("heading", { name: "Palavras-alvo" })).toBeInTheDocument()
+      expect(screen.getByRole("region", { name: "Gramática" })).toBeInTheDocument()
+      expect(screen.getByRole("link", { name: "Nova sessão de escrita" })).toHaveAttribute("href", "/sessions/new")
+      expect(screen.queryByRole("heading", { name: "Pontos de melhoria" })).not.toBeInTheDocument()
+    })
+
+    it("warns about items without correction only when there are some", async () => {
+      resolveWith(writingReport({ items_without_feedback: 2 }))
+      renderReport()
+      expect(await screen.findByText("2 itens ficaram sem correção.")).toBeInTheDocument()
+    })
+
+    it("does not warn when every item was corrected", async () => {
+      resolveWith(writingReport())
+      renderReport()
+      await screen.findByRole("heading", { name: "Tarefa" })
+      expect(screen.queryByText(/sem correção/)).not.toBeInTheDocument()
+    })
+
+    it("shows the demo notice for visitors", async () => {
+      meKind = "visitor"
+      resolveWith(writingReport())
+      renderReport()
+      expect(await screen.findByText(/Esta é uma demo/)).toBeInTheDocument()
+    })
   })
 })
