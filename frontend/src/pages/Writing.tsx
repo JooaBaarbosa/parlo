@@ -17,6 +17,8 @@ const ERRORS: Record<string, string> = {
   session_finished: "Esta sessão já foi encerrada.",
   attempt_in_progress: "Este texto ainda está sendo corrigido. Aguarde um instante.",
   text_too_long: "O texto ficou longo demais. Encurte e tente de novo.",
+  retry_required: "Esta tentativa falhou. Use Tentar de novo.",
+  no_more_attempts: "Este item já usou as duas tentativas.",
 }
 const GENERIC_ERROR = "Não foi possível enviar o texto. Tente novamente."
 
@@ -108,8 +110,25 @@ export default function Writing() {
         return
       }
       setError((e instanceof ApiError && e.code && ERRORS[e.code]) || GENERIC_ERROR)
+      await resync(position, attempts.length)
     }
     setBusy(false)
+  }
+
+  // After an error the server may already hold the attempt as failed or pending: reload the items,
+  // keeping the current index and the error message.
+  async function resync(position: number, attemptsBefore: number) {
+    try {
+      const data = await api.get<SessionDetail>(`/api/sessions/${id}`)
+      setItems(data.items)
+      const current = data.items.find((it) => it.position === position)
+      if (current && current.attempts.length > attemptsBefore) {
+        setRewriting(false)
+        setText("")
+      }
+    } catch {
+      // Keep the current screen; the error message is already shown.
+    }
   }
 
   async function submit() {
@@ -202,6 +221,7 @@ export default function Writing() {
               <WritingFeedbackBlock attempt={last} />
             </div>
           )}
+          {busy && <p role="status">Corrigindo...</p>}
           {error && (
             <p className="error" role="alert">
               {error}
