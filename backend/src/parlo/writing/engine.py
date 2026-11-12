@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any, Literal
 
 from fastapi import HTTPException
@@ -14,6 +15,8 @@ from parlo.writing.prompts import writing_messages, writing_system
 WRITING_FEEDBACK_MAX_TOKENS = 1024
 SENTENCE_MAX_CHARS = 300
 TASK_MAX_CHARS = 1500
+# Total time for the LLM calls of one evaluation; kept below PENDING_STALE_AFTER (2 min).
+EVALUATION_TIMEOUT_SECONDS = 100
 
 
 class WritingFeedback(BaseModel):
@@ -51,25 +54,29 @@ async def evaluate_attempt(
 
     feedback: WritingFeedback | None = None
     refused: HTTPException | None = None
-    for _ in range(2):
-        try:
-            meter = await deps.meter(
-                session_id=session.id,
-                owner_kind="visitor" if visitor else "owner",
-                model=model,
-                system=system,
-                messages=messages,
-                max_tokens=WRITING_FEEDBACK_MAX_TOKENS,
-            )
-            feedback = await meter.structured(deps.llm, WritingFeedback)
-        except LLMInvalidOutput:
-            continue
-        except LLMError:
-            break
-        except HTTPException as exc:  # demo budget or session call cap reached
-            refused = exc
-            break
-        break
+    try:
+        async with asyncio.timeout(EVALUATION_TIMEOUT_SECONDS):
+            for _ in range(2):
+                try:
+                    meter = await deps.meter(
+                        session_id=session.id,
+                        owner_kind="visitor" if visitor else "owner",
+                        model=model,
+                        system=system,
+                        messages=messages,
+                        max_tokens=WRITING_FEEDBACK_MAX_TOKENS,
+                    )
+                    feedback = await meter.structured(deps.llm, WritingFeedback)
+                except LLMInvalidOutput:
+                    continue
+                except LLMError:
+                    break
+                except HTTPException as exc:  # demo budget or session call cap reached
+                    refused = exc
+                    break
+                break
+    except TimeoutError:  # treated like an LLMError: the attempt is marked failed
+        feedback = None
 
     stored: dict[str, Any] | None = None
     if feedback is not None:

@@ -1,15 +1,18 @@
+import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from fastapi import HTTPException
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from parlo.auth.models import Visitor
 from parlo.config import Settings
 from parlo.db import make_session_factory
-from parlo.llm.base import LLMError, LLMInvalidOutput
+from parlo.llm.base import LLMError, LLMInvalidOutput, Usage
 from parlo.llm.fake import FakeLLM
 from parlo.scenarios.loader import Scenario, WordRange, WritingTask
 from parlo.sessions import repository as sessions_repo
@@ -17,6 +20,7 @@ from parlo.sessions.models import LLMUsage, SessionRow
 from parlo.tutor.analysis import Correction, WordUsage
 from parlo.tutor.engine import TutorDeps, demo_responder
 from parlo.vocab.models import Word
+from parlo.writing import engine as writing_engine
 from parlo.writing import repository as repo
 from parlo.writing.engine import WritingFeedback, evaluate_attempt
 from parlo.writing.models import WritingAttempt, WritingItem
@@ -366,3 +370,48 @@ async def test_demo_responder_returns_valid_writing_feedback() -> None:
         [ChatMessage(role="user", content="Target words: ticket\nText:\nI am here.")],
     )
     assert isinstance(clean, WritingFeedback) and clean.verdict == "correct"
+
+
+async def test_visitor_attempt_uses_demo_model(
+    db: AsyncSession, engine: AsyncEngine, settings: Settings, made_deps: list[TutorDeps]
+) -> None:
+    session = await _session(db, visitor=True)
+    item, attempt = await _attempt(db, session, 0, "I have a ticket.")
+    llm = FakeLLM(structured_responses=[_feedback(("ticket", "used_correctly"))])
+    deps = _deps(made_deps, engine, settings, llm)
+
+    updated = await evaluate_attempt(deps, session, item, attempt, None)
+
+    assert updated.status == "ok"
+    assert llm.calls[-1]["model"] == settings.demo_model
+    rows = list((await db.execute(select(LLMUsage))).scalars())
+    assert [(u.owner_kind, u.model) for u in rows] == [("visitor", settings.demo_model)]
+
+
+class _SlowLLM(FakeLLM):
+    async def structured[T: BaseModel](self, **kwargs: Any) -> tuple[T, Usage]:
+        await asyncio.sleep(5)
+        return await super().structured(**kwargs)
+
+
+async def test_evaluation_timeout_marks_failed(
+    db: AsyncSession,
+    engine: AsyncEngine,
+    settings: Settings,
+    made_deps: list[TutorDeps],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(writing_engine, "EVALUATION_TIMEOUT_SECONDS", 0.05)
+    session = await _session(db)
+    item, attempt = await _attempt(db, session, 0, "I have a ticket.")
+    llm = _SlowLLM(structured_responses=[_feedback(("ticket", "used_correctly"))])
+    deps = _deps(made_deps, engine, settings, llm)
+
+    updated = await evaluate_attempt(deps, session, item, attempt, None)
+
+    assert updated.status == "failed"
+    assert updated.feedback is None
+
+
+def test_evaluation_timeout_is_100_seconds() -> None:
+    assert writing_engine.EVALUATION_TIMEOUT_SECONDS == 100
