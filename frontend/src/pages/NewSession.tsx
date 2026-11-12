@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react"
-import { useNavigate } from "react-router-dom"
+import { useNavigate, useSearchParams } from "react-router-dom"
 import { Loader2, Play } from "lucide-react"
 import DemoNotice from "../components/DemoNotice"
 import { api, ApiError } from "../api/client"
 import { LEVEL_LABELS, type Level, type Scenario, type ScenarioType, type SessionKind, type SessionOut } from "../api/types"
 
 const START_ERRORS: Record<string, string> = {
-  demo_session_used: "Você já usou sua sessão de demonstração. Entre com sua conta para praticar mais.",
+  demo_session_used: "Você já usou a sessão de demonstração deste modo. Escolha o outro modo ou entre com sua conta.",
   demo_budget_exhausted: "A demo atingiu o limite de uso de hoje. Tente novamente amanhã.",
 }
 
@@ -20,12 +20,17 @@ const MODES: { kind: SessionKind; title: string }[] = [
   { kind: "writing", title: "Escrita" },
 ]
 
+function kindFromQuery(value: string | null): SessionKind {
+  return value === "writing" ? "writing" : "conversation"
+}
+
 export default function NewSession() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const [scenarios, setScenarios] = useState<Scenario[] | null>(null)
   const [scenarioId, setScenarioId] = useState<string | null>(null)
   const [level, setLevel] = useState<Level>("intermediate")
-  const [kind, setKind] = useState<SessionKind>("conversation")
+  const [kind, setKind] = useState<SessionKind>(() => kindFromQuery(searchParams.get("kind")))
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 

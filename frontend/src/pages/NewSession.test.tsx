@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { describe, expect, it, vi } from "vitest"
+import { ApiError } from "../api/client"
 import NewSession from "./NewSession"
 
 let meKind = "visitor"
@@ -20,9 +21,9 @@ vi.mock("../api/client", async (orig) => ({
   },
 }))
 
-function renderPage() {
+function renderPage(entry = "/sessions/new") {
   return render(
-    <MemoryRouter initialEntries={["/sessions/new"]}>
+    <MemoryRouter initialEntries={[entry]}>
       <Routes>
         <Route path="/sessions/new" element={<NewSession />} />
         <Route path="/sessions/:id" element={<p>Conversa aberta</p>} />
@@ -68,5 +69,33 @@ describe("NewSession", () => {
       expect(postMock).toHaveBeenCalledWith("/api/sessions", { scenario_id: "cafe", level: "beginner", kind: "writing" }),
     )
     expect(await screen.findByText("Escrita aberta")).toBeInTheDocument()
+  })
+
+  it("preselects the writing mode from ?kind=writing", async () => {
+    renderPage("/sessions/new?kind=writing")
+    expect(await screen.findByRole("radio", { name: "Escrita" })).toBeChecked()
+    expect(screen.getByRole("radio", { name: "Conversa" })).not.toBeChecked()
+  })
+
+  it("preselects the conversation mode from ?kind=conversation", async () => {
+    renderPage("/sessions/new?kind=conversation")
+    expect(await screen.findByRole("radio", { name: "Conversa" })).toBeChecked()
+  })
+
+  it("falls back to Conversa for an unknown kind", async () => {
+    renderPage("/sessions/new?kind=reading")
+    expect(await screen.findByRole("radio", { name: "Conversa" })).toBeChecked()
+    expect(screen.getByRole("radio", { name: "Escrita" })).not.toBeChecked()
+  })
+
+  it("explains that the demo session of this mode was used", async () => {
+    postMock.mockReset().mockRejectedValue(new ApiError(409, "demo_session_used"))
+    renderPage()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("radio", { name: /Cafe/ }))
+    await user.click(screen.getByRole("button", { name: "Começar" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Você já usou a sessão de demonstração deste modo. Escolha o outro modo ou entre com sua conta.",
+    )
   })
 })

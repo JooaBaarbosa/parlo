@@ -178,7 +178,7 @@ describe("Report", () => {
       expect(within(attempt).getByText("I went home.")).toBeInTheDocument()
       expect(screen.getByRole("heading", { name: "Palavras-alvo" })).toBeInTheDocument()
       expect(screen.getByRole("region", { name: "Gramática" })).toBeInTheDocument()
-      expect(screen.getByRole("link", { name: "Nova sessão de escrita" })).toHaveAttribute("href", "/sessions/new")
+      expect(screen.getByRole("link", { name: "Nova sessão de escrita" })).toHaveAttribute("href", "/sessions/new?kind=writing")
       expect(screen.queryByRole("heading", { name: "Pontos de melhoria" })).not.toBeInTheDocument()
     })
 
