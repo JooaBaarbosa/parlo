@@ -1,4 +1,5 @@
 from collections import Counter
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx2
@@ -256,6 +257,8 @@ async def test_glosses_and_pages_without_glossary(db: AsyncSession) -> None:
     await import_book(db, _entries()["small-tale"], _raw(90001))
     pages = await _pages(db, "small-tale")
     await _add_gloss(db, pages[0].id, "harbour")
+    pages[0].glossed_at = datetime.now(UTC)
+    await db.commit()
 
     glosses = await repo.list_glosses(db, pages[0].id)
     assert [(g.form, word) for g, word in glosses] == [("harbour", None)]
@@ -293,3 +296,17 @@ def test_cli_exits_0_when_every_book_imports(
     cli.main(["import-readings"])
 
     assert capsys.readouterr().out == "alice: 9 páginas (0 novas ou alteradas, 1 removidas)\n"
+
+
+async def test_reimport_changed_page_returns_to_the_gloss_queue(db: AsyncSession) -> None:
+    entry = _entries()["small-tale"]
+    await import_book(db, entry, _raw(90001))
+    pages = await _pages(db, "small-tale")
+    for page in pages:
+        page.glossed_at = datetime.now(UTC)
+    await db.commit()
+    assert await repo.pages_without_glossary(db) == []
+
+    await import_book(db, entry, _raw(90001).replace("By noon the sun", "By midday the sun"))
+
+    assert [p.id for p in await repo.pages_without_glossary(db)] == [pages[1].id]

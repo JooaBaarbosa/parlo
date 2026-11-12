@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -9,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from parlo import cli
 from parlo.config import Settings
 from parlo.db import make_session_factory
-from parlo.llm.base import ChatMessage, LLMError, LLMInvalidOutput
+from parlo.llm.base import ChatMessage, LLMError, LLMInvalidOutput, Usage
 from parlo.llm.fake import FakeLLM
 from parlo.reading import repository as repo
 from parlo.reading.glossary import (
@@ -252,6 +253,7 @@ async def test_cli_with_yes_glosses_pending_pages_only(
     done = await _page(db, number=1)
     todo = await _page(db, number=2)
     db.add(ReadingGloss(page_id=done.id, form="harbour", lemma="harbour", pos="x", meaning_pt="y"))
+    done.glossed_at = datetime.now(UTC)
     await db.commit()
     monkeypatch.setattr(cli, "get_settings", lambda: settings)
 
@@ -277,3 +279,99 @@ async def test_cli_unknown_model_price_errors(
     assert await asyncio.to_thread(_cli, ["gloss-readings", "--yes"]) == 1
     assert "claude-unpriced" in capsys.readouterr().err
     assert await _gloss_count(engine) == 0
+
+
+async def _reload(db: AsyncSession, page_id: int) -> ReadingPage:
+    result = await db.execute(
+        select(ReadingPage)
+        .where(ReadingPage.id == page_id)
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one()
+
+
+async def test_page_without_glossable_forms_skips_llm_and_leaves_queue(
+    db: AsyncSession, settings: Settings
+) -> None:
+    page = await _page(db, "The and of it.")
+    llm = _scripted()
+
+    assert await gloss_page(db, llm, settings, page) == 0
+
+    assert llm.calls == []
+    assert (await _reload(db, page.id)).glossed_at is not None
+    assert await repo.pages_without_glossary(db) == []
+
+
+async def test_response_without_valid_forms_leaves_queue(
+    db: AsyncSession, settings: Settings
+) -> None:
+    page = await _page(db)
+
+    assert await gloss_page(db, _scripted([_entry("elephant")]), settings, page) == 0
+
+    assert await _glosses(db, page.id) == {}
+    assert (await _reload(db, page.id)).glossed_at is not None
+    assert await repo.pages_without_glossary(db) == []
+
+
+async def test_gloss_page_marks_glossed_at(db: AsyncSession, settings: Settings) -> None:
+    page = await _page(db)
+    assert page.glossed_at is None
+
+    await gloss_page(db, _scripted([_entry("harbour")]), settings, page)
+
+    assert (await _reload(db, page.id)).glossed_at is not None
+
+
+def test_estimate_gloss_cost_ignores_pages_without_forms(settings: Settings) -> None:
+    with_forms = ReadingPage(
+        book_id="b", section=1, page=1, section_title="S", text=TEXT, content_hash="h"
+    )
+    without = ReadingPage(
+        book_id="b", section=1, page=2, section_title="S", text="The and of.", content_hash="h"
+    )
+    assert estimate_gloss_cost([with_forms, without], settings) == estimate_gloss_cost(
+        [with_forms], settings
+    )
+    assert estimate_gloss_cost([without], settings) == Decimal(0)
+
+
+async def test_invalid_output_usage_is_recorded_too(db: AsyncSession, settings: Settings) -> None:
+    page = await _page(db)
+    billed = Usage(model=settings.gloss_model, input_tokens=100, output_tokens=50)
+    llm = _scripted(LLMInvalidOutput("bad json", usage=billed), [_entry("harbour")])
+
+    assert await gloss_page(db, llm, settings, page) == 1
+
+    rows = (await db.execute(select(LLMUsage).order_by(LLMUsage.id))).scalars().all()
+    assert len(rows) == 2
+    assert (rows[0].input_tokens, rows[0].output_tokens) == (100, 50)
+    assert rows[0].estimated_cost > 0
+
+
+async def test_cli_failed_page_does_not_stop_the_others(
+    db: AsyncSession,
+    engine: AsyncEngine,
+    settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    first = await _page(db, number=1)
+    second = await _page(db, number=2)
+    llm = _scripted(
+        LLMInvalidOutput("bad"), LLMInvalidOutput("bad again"), [_entry("harbour", "porto")]
+    )
+    monkeypatch.setattr(cli, "get_settings", lambda: settings)
+    monkeypatch.setattr(cli, "make_llm", lambda _settings: llm)
+
+    assert await asyncio.to_thread(_cli, ["gloss-readings", "--yes"]) == 1
+
+    async with make_session_factory(engine)() as session:
+        assert await _glosses(session, first.id) == {}
+        assert list(await _glosses(session, second.id)) == ["harbour"]
+        assert [p.id for p in await repo.pages_without_glossary(session)] == [first.id]
+    out = capsys.readouterr().out
+    summary = out.split("Páginas que falharam:")[1]
+    assert "b seção 1 página 1" in summary
+    assert "página 2" not in summary

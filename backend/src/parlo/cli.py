@@ -17,6 +17,7 @@ from parlo.reading import repository as reading_repo
 from parlo.reading.catalog import load_catalog
 from parlo.reading.glossary import estimate_gloss_cost, gloss_page
 from parlo.reading.importer import ImportResult, import_catalog
+from parlo.reading.models import ReadingPage
 from parlo.vocab.importer import import_words
 
 KAGGLE_DATASET = "mohammadkhr/oxford-english-vocabulary-with-ipa-and-collocations"
@@ -96,6 +97,9 @@ async def _gloss_readings(assume_yes: bool) -> int:
                 print("Nenhuma página sem glossário")
                 return 0
             cost = estimate_gloss_cost(pages, settings)
+            # A rollback after a failed page expires the loaded pages, so keep plain values
+            # and reload each page by id.
+            queue = [(p.id, f"{p.book_id} seção {p.section} página {p.page}") for p in pages]
             print(f"{len(pages)} páginas, custo estimado até US$ {cost:.2f}")
             if not assume_yes:
                 try:
@@ -105,9 +109,9 @@ async def _gloss_readings(assume_yes: bool) -> int:
                 if answer.strip().lower() != "s":
                     return 1
             failed: list[str] = []
-            for page in pages:
-                label = f"{page.book_id} seção {page.section} página {page.page}"
+            for page_id, label in queue:
                 try:
+                    page = await db.get_one(ReadingPage, page_id)
                     saved = await gloss_page(db, llm, settings, page)
                 except LLMError as exc:
                     await db.rollback()
