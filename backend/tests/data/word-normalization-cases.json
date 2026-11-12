@@ -1,0 +1,9 @@
+[
+  {"text": "Don’t stop.", "words": ["don't", "stop"]},
+  {"text": "A well-known man", "words": ["a", "well-known", "man"]},
+  {"text": "The THE the", "words": ["the", "the", "the"]},
+  {"text": "in 1865, 42 cats", "words": ["in", "cats"]},
+  {"text": "naïve café", "words": ["naïve", "café"]},
+  {"text": "end--start", "words": ["end", "start"]},
+  {"text": "'quoted'", "words": ["quoted"]}
+]
