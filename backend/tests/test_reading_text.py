@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from parlo.reading.gutenberg import GutenbergFormatError, header_title, strip_boilerplate
-from parlo.reading.paging import paginate, paragraphs, split_sections
+from parlo.reading.paging import clean_paragraphs, paginate, paragraphs, split_sections
 from parlo.reading.words import glossable_forms, iter_words
 
 DATA = Path(__file__).parent / "data"
@@ -113,3 +113,38 @@ def test_split_sections_skips_empty_table_of_contents_entries() -> None:
 def test_split_sections_all_empty_raises() -> None:
     with pytest.raises(GutenbergFormatError):
         split_sections("CHAPTER I.\nCHAPTER II.\n", CHAPTER_PATTERN, max_sections=2)
+
+
+def test_clean_paragraphs_drops_one_line_illustration() -> None:
+    assert clean_paragraphs(["[Illustration]", "The wolf ran."]) == ["The wolf ran."]
+    assert clean_paragraphs(["Before. [Illustration: A FOX] After."]) == ["Before. After."]
+
+
+def test_clean_paragraphs_drops_multi_paragraph_illustration_with_copyright() -> None:
+    paras = [
+        "It was late.",
+        "[Illustration:",
+        "“He came down to see the place”",
+        "[_Copyright 1894 by George Allen._]]",
+        "This was invitation enough.",
+    ]
+    assert clean_paragraphs(paras) == ["It was late.", "This was invitation enough."]
+
+
+def test_clean_paragraphs_drops_copyright_block() -> None:
+    assert clean_paragraphs(["[_Copyright 1894 by George Allen._]", "Text."]) == ["Text."]
+
+
+def test_clean_paragraphs_drops_stray_bracket_and_markers() -> None:
+    paras = ["]", "It is a truth.", "II.", "* * *", "I.", "Mr. Bennet replied."]
+    assert clean_paragraphs(paras) == ["It is a truth.", "Mr. Bennet replied."]
+
+
+def test_clean_paragraphs_keeps_brackets_inside_normal_text() -> None:
+    assert clean_paragraphs(["He said [quietly] no."]) == ["He said [quietly] no."]
+
+
+def test_split_sections_skips_section_left_empty_by_cleaning() -> None:
+    body = "CHAPTER I.\n\n[Illustration]\n\nCHAPTER II.\n\nReal text here.\n"
+    sections = split_sections(body, CHAPTER_PATTERN, 3)
+    assert [(s.title, s.paragraphs) for s in sections] == [("CHAPTER II.", ["Real text here."])]

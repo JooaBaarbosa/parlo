@@ -69,7 +69,7 @@ def _report_readings(results: dict[str, ImportResult | Exception]) -> bool:
             )
         else:
             ok = False
-            print(f"{book_id}: ERRO {result}")
+            print(f"{book_id}: ERRO {type(result).__name__}: {result}")
     return ok
 
 
