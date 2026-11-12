@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from parlo.reading.gutenberg import GutenbergFormatError
+from parlo.reading.gutenberg import GutenbergFormatError, normalize_newlines
 from parlo.reading.words import iter_words
 
 
@@ -20,13 +20,20 @@ def paragraphs(text: str) -> list[str]:
 
 
 def split_sections(body: str, pattern: str, max_sections: int) -> list[Section]:
+    body = normalize_newlines(body)
     matches = list(re.finditer(pattern, body, re.MULTILINE))
     if not matches:
         raise GutenbergFormatError("No section title matches the pattern")
     sections: list[Section] = []
-    for index, match in enumerate(matches[:max_sections]):
+    for index, match in enumerate(matches):
         stop = matches[index + 1].start() if index + 1 < len(matches) else len(body)
-        sections.append(Section(match.group().strip(), paragraphs(body[match.end() : stop])))
+        paras = paragraphs(body[match.end() : stop])
+        if paras:  # empty entries come from the table of contents
+            sections.append(Section(match.group().strip(), paras))
+            if len(sections) == max_sections:
+                break
+    if not sections:
+        raise GutenbergFormatError("No section has any text")
     return sections
 
 
