@@ -12,15 +12,19 @@ _END_RE = re.compile(r"^\*\*\* ?END OF[^\n]*$", re.MULTILINE)
 _TITLE_RE = re.compile(r"^Title:[ \t]*(.+?)[ \t]*$", re.MULTILINE)
 
 
+def normalize_newlines(text: str) -> str:
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def header_title(raw: str) -> str:
-    match = _TITLE_RE.search(raw)
+    match = _TITLE_RE.search(normalize_newlines(raw))
     if match is None:
         raise GutenbergFormatError("Title line not found")
     return match.group(1)
 
 
 def strip_boilerplate(raw: str) -> str:
-    text = raw.replace("\r\n", "\n")
+    text = normalize_newlines(raw)
     start = _START_RE.search(text)
     if start is None:
         raise GutenbergFormatError("START marker not found")

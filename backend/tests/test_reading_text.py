@@ -80,3 +80,36 @@ def test_paginate_long_paragraph_alone() -> None:
     long = _para(900)
     pages = paginate([long], target_words=400)
     assert pages == [[long]]
+
+
+def test_header_title_with_crlf() -> None:
+    assert header_title(_raw().replace("\n", "\r\n")) == "A Small Tale"
+    assert header_title("Title: Old Mac\rAuthor: X\r") == "Old Mac"
+
+
+def test_crlf_pipeline_matches_lf() -> None:
+    crlf = _raw().replace("\n", "\r\n")
+    body_lf = strip_boilerplate(_raw())
+    body_crlf = strip_boilerplate(crlf)
+    lf = split_sections(body_lf, CHAPTER_PATTERN, max_sections=10)
+    got = split_sections(body_crlf, CHAPTER_PATTERN, max_sections=10)
+    assert got == lf
+    assert len(got) == 3
+
+
+def test_split_sections_skips_empty_table_of_contents_entries() -> None:
+    body = (
+        "CONTENTS\n\nCHAPTER I.\nCHAPTER II.\nCHAPTER III.\n\n"
+        "CHAPTER I.\n\nReal text one.\n\nCHAPTER II.\n\nReal text two.\n\n"
+        "CHAPTER III.\n\nReal text three.\n"
+    )
+    sections = split_sections(body, CHAPTER_PATTERN, max_sections=2)
+    assert [(s.title, s.paragraphs) for s in sections] == [
+        ("CHAPTER I.", ["Real text one."]),
+        ("CHAPTER II.", ["Real text two."]),
+    ]
+
+
+def test_split_sections_all_empty_raises() -> None:
+    with pytest.raises(GutenbergFormatError):
+        split_sections("CHAPTER I.\nCHAPTER II.\n", CHAPTER_PATTERN, max_sections=2)
