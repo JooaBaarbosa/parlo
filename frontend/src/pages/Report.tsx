@@ -111,7 +111,7 @@ function WritingReportView({ report, visitor }: { report: WritingReport; visitor
         ))}
       </section>
       <CorrectionsSection byKind={report.corrections_by_kind} />
-      <Link to="/sessions/new" className="btn">
+      <Link to="/sessions/new?kind=writing" className="btn">
         <Plus size={18} aria-hidden="true" />
         Nova sessão de escrita
       </Link>
