@@ -177,6 +177,64 @@ describe("Writing", () => {
     expect(screen.getByLabelText("Seu texto em inglês")).toHaveValue("I am late")
   })
 
+  it("resyncs after a 429 and offers Tentar de novo for the failed attempt", async () => {
+    getMock
+      .mockResolvedValueOnce(session())
+      .mockResolvedValueOnce(session({ items: [sentence(1, [attempt(1, { status: "failed", feedback: null })]), sentence(2)] }))
+    postMock.mockRejectedValue(new ApiError(429, "demo_session_limit"))
+    renderWriting()
+    const user = await type("I am late")
+    await user.click(screen.getByRole("button", { name: "Enviar" }))
+    expect(await screen.findByRole("button", { name: "Tentar de novo" })).toBeInTheDocument()
+    expect(getMock).toHaveBeenCalledTimes(2)
+    expect(getMock).toHaveBeenLastCalledWith("/api/sessions/s1")
+    expect(screen.getByText("Item 1 de 2")).toBeInTheDocument()
+    expect(screen.getByText(/limite desta sessão/)).toBeInTheDocument()
+  })
+
+  it("resyncs after a network error", async () => {
+    getMock
+      .mockResolvedValueOnce(session())
+      .mockResolvedValueOnce(session({ items: [sentence(1, [attempt(1, { status: "failed", feedback: null })]), sentence(2)] }))
+    postMock.mockRejectedValue(new TypeError("Failed to fetch"))
+    renderWriting()
+    const user = await type("I am late")
+    await user.click(screen.getByRole("button", { name: "Enviar" }))
+    expect(await screen.findByRole("button", { name: "Tentar de novo" })).toBeInTheDocument()
+    expect(screen.getByText(/Não foi possível enviar o texto/)).toBeInTheDocument()
+  })
+
+  it("explains retry_required", async () => {
+    getMock.mockResolvedValue(session())
+    postMock.mockRejectedValue(new ApiError(409, "retry_required"))
+    renderWriting()
+    const user = await type("I am late")
+    await user.click(screen.getByRole("button", { name: "Enviar" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent("Esta tentativa falhou. Use Tentar de novo.")
+  })
+
+  it("explains no_more_attempts", async () => {
+    getMock.mockResolvedValue(session())
+    postMock.mockRejectedValue(new ApiError(409, "no_more_attempts"))
+    renderWriting()
+    const user = await type("I am late")
+    await user.click(screen.getByRole("button", { name: "Enviar" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent("Este item já usou as duas tentativas.")
+  })
+
+  it("shows a status while the text is being corrected", async () => {
+    getMock.mockResolvedValue(session())
+    let resolve: (a: Attempt) => void = () => {}
+    postMock.mockReturnValue(new Promise<Attempt>((r) => (resolve = r)))
+    renderWriting()
+    const user = await type("I am late")
+    await user.click(screen.getByRole("button", { name: "Enviar" }))
+    expect(await screen.findByRole("status")).toHaveTextContent("Corrigindo...")
+    resolve(attempt(1))
+    expect(await screen.findByText("was late")).toBeInTheDocument()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
+
   it("shows a generic message when the error has no code", async () => {
     getMock.mockResolvedValue(session())
     postMock.mockRejectedValue(new ApiError(422))
