@@ -14,7 +14,7 @@ class Section:
 
 
 def paragraphs(text: str) -> list[str]:
-    blocks = re.split(r"\n[ \t]*\n", text.replace("\r\n", "\n"))
+    blocks = re.split(r"\n[ \t]*\n", normalize_newlines(text))
     result = (" ".join(block.split()) for block in blocks)
     return [p for p in result if p]
 
