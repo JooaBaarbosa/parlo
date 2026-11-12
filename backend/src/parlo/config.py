@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     run_background_jobs: bool = True
     scenarios_path: Path = Path(__file__).resolve().parents[2] / "scenarios.yaml"
+    readings_path: Path = Path(__file__).resolve().parents[2] / "readings.yaml"
+    gloss_model: str = "claude-haiku-5-5"
 
 
 @lru_cache

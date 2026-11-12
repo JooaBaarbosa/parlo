@@ -1,0 +1,84 @@
+# Livros da área de leitura (Project Gutenberg, domínio público). IDs conferidos em gutenberg.org.
+# section_pattern marca o início de cada capítulo ou conto no texto do Gutenberg (re.MULTILINE);
+# max_sections limita quantos são importados. Ampliar é mudar o número e rodar
+# `parlo import-readings` de novo. Os padrões foram conferidos contra os textos reais.
+
+# Fábulas: título em maiúsculas seguido de duas linhas em branco; CHICAGO é da folha de rosto.
+- id: aesop
+  gutenberg_id: 19994
+  title: The Aesop for Children
+  author: Aesop
+  level: beginner
+  section_pattern: '^(?!CHICAGO$)[A-Z][A-Z ,''’-]+$(?=\n\n\n)'
+  max_sections: 3
+
+# Contos: título em maiúsculas seguido de duas linhas em branco (o sumário é recuado).
+- id: grimm
+  gutenberg_id: 2591
+  title: Grimms' Fairy Tales
+  author: Jacob e Wilhelm Grimm
+  level: beginner
+  section_pattern: '^[A-Z][A-Z ,''’-]+$(?=\n\n\n)'
+  max_sections: 3
+
+# Contos: título em maiúsculas depois de quatro linhas em branco.
+- id: andersen
+  gutenberg_id: 1597
+  title: Andersen's Fairy Tales
+  author: H. C. Andersen
+  level: beginner
+  section_pattern: '(?<=\n\n\n\n)^(?!CONTENTS$)[A-Z][A-Z ,''’-]+$'
+  max_sections: 3
+
+# "CHAPTER I." e o nome do capítulo na linha seguinte.
+- id: alice
+  gutenberg_id: 11
+  title: Alice's Adventures in Wonderland
+  author: Lewis Carroll
+  level: intermediate
+  section_pattern: '^CHAPTER [IVXLC]+\.\n.+$'
+  max_sections: 3
+
+- id: peter-pan
+  gutenberg_id: 16
+  title: Peter Pan
+  author: J. M. Barrie
+  level: intermediate
+  section_pattern: '^Chapter [IVXLC]+\.\n.+$'
+  max_sections: 3
+
+# "I. A SCANDAL IN BOHEMIA": um conto por seção.
+- id: sherlock
+  gutenberg_id: 1661
+  title: The Adventures of Sherlock Holmes
+  author: Arthur Conan Doyle
+  level: intermediate
+  section_pattern: '^[IVX]+\. [A-Z][A-Z ,''’-]+$'
+  max_sections: 3
+
+# Em maiúsculas; o sumário usa "Stave".
+- id: christmas-carol
+  gutenberg_id: 46
+  title: A Christmas Carol
+  author: Charles Dickens
+  level: advanced
+  section_pattern: '^STAVE [IVX]+: .+$'
+  max_sections: 3
+
+# O capítulo I aparece como "Chapter I.]", dentro da legenda de uma ilustração.
+- id: pride-and-prejudice
+  gutenberg_id: 1342
+  title: Pride and Prejudice
+  author: Jane Austen
+  level: advanced
+  section_pattern: '^C(?:HAPTER|hapter) [IVXLC]+\.(?=\]?$)'
+  max_sections: 3
+
+# Só capítulos (o prefácio fica de fora); o sumário é recuado.
+- id: dorian-gray
+  gutenberg_id: 174
+  title: The Picture of Dorian Gray
+  author: Oscar Wilde
+  level: advanced
+  section_pattern: '^CHAPTER [IVXLC]+\.$'
+  max_sections: 3

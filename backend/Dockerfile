@@ -16,11 +16,12 @@ FROM python:3.15.1-slim-trixie
 RUN useradd --system --uid 10001 --home-dir /app parlo
 WORKDIR /app
 COPY --from=build /opt/venv /opt/venv
-COPY alembic.ini scenarios.yaml ./
+COPY alembic.ini scenarios.yaml readings.yaml ./
 COPY migrations ./migrations
-# Instalado sem modo editável, o caminho padrão dos cenários apontaria para o site-packages.
+# Instalado sem modo editável, os caminhos padrão dos YAMLs apontariam para o site-packages.
 ENV PATH=/opt/venv/bin:$PATH \
     PARLO_SCENARIOS_PATH=/app/scenarios.yaml \
+    PARLO_READINGS_PATH=/app/readings.yaml \
     PYTHONUNBUFFERED=1
 USER parlo
 EXPOSE 8000
