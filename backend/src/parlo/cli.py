@@ -11,7 +11,11 @@ from parlo.auth.passwords import hash_password
 from parlo.config import get_settings
 from parlo.db import make_engine, make_session_factory
 from parlo.jobs.cleanup import purge_expired_visitors
+from parlo.llm.base import LLMError
+from parlo.llm.factory import make_llm
+from parlo.reading import repository as reading_repo
 from parlo.reading.catalog import load_catalog
+from parlo.reading.glossary import estimate_gloss_cost, gloss_page
 from parlo.reading.importer import ImportResult, import_catalog
 from parlo.vocab.importer import import_words
 
@@ -73,6 +77,55 @@ def _report_readings(results: dict[str, ImportResult | Exception]) -> bool:
     return ok
 
 
+async def _gloss_readings(assume_yes: bool) -> int:
+    """Gloss every page without a glossary; returns the process exit code."""
+    settings = get_settings()
+    if settings.gloss_model not in settings.model_prices:
+        print(
+            f"Modelo {settings.gloss_model!r} sem preço em PARLO_MODEL_PRICES; "
+            "configure o preço antes de gerar glossários.",
+            file=sys.stderr,
+        )
+        return 1
+    engine = make_engine(settings.database_url)
+    llm = make_llm(settings)
+    try:
+        async with make_session_factory(engine)() as db:
+            pages = await reading_repo.pages_without_glossary(db)
+            if not pages:
+                print("Nenhuma página sem glossário")
+                return 0
+            cost = estimate_gloss_cost(pages, settings)
+            print(f"{len(pages)} páginas, custo estimado até US$ {cost:.2f}")
+            if not assume_yes:
+                try:
+                    answer = await asyncio.to_thread(input, "Continuar? [s/N] ")
+                except EOFError:
+                    answer = ""
+                if answer.strip().lower() != "s":
+                    return 1
+            failed: list[str] = []
+            for page in pages:
+                label = f"{page.book_id} seção {page.section} página {page.page}"
+                try:
+                    saved = await gloss_page(db, llm, settings, page)
+                except LLMError as exc:
+                    await db.rollback()
+                    failed.append(label)
+                    print(f"{label}: ERRO {type(exc).__name__}: {exc}")
+                else:
+                    print(f"{label}: {saved} entradas")
+            if failed:
+                print("Páginas que falharam:")
+                for label in failed:
+                    print(f"  {label}")
+                return 1
+            return 0
+    finally:
+        await llm.aclose()
+        await engine.dispose()
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="parlo")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -84,6 +137,8 @@ def main(argv: list[str] | None = None) -> None:
     readings.add_argument(
         "--source-dir", type=Path, help="Le pg{id}.txt desta pasta em vez de baixar"
     )
+    gloss = sub.add_parser("gloss-readings", help="Gera o glossário das páginas pelo LLM")
+    gloss.add_argument("--yes", action="store_true", help="Não pede confirmação")
     sub.add_parser("hash-password", help="Gera o hash argon2 para PARLO_OWNER_PASSWORD_HASH")
     sub.add_parser("cleanup", help="Apaga dados de visitantes com mais de 24h")
     args = parser.parse_args(argv)
@@ -98,6 +153,10 @@ def main(argv: list[str] | None = None) -> None:
         catalog: Path = args.catalog or get_settings().readings_path
         if not _report_readings(asyncio.run(_import_readings(catalog, args.source_dir))):
             sys.exit(1)
+    elif args.command == "gloss-readings":
+        code = asyncio.run(_gloss_readings(args.yes))
+        if code:
+            sys.exit(code)
     elif args.command == "cleanup":
         print(f"{asyncio.run(_cleanup())} visitantes apagados")
     elif args.command == "hash-password":

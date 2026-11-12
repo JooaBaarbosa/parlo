@@ -377,6 +377,7 @@ def _demo_writing_feedback(messages: list[ChatMessage]) -> BaseModel:
 def demo_responder(schema: type[BaseModel], messages: list[ChatMessage]) -> BaseModel:
     """Deterministic structured answers for the `fake` provider (local demo and e2e)."""
     # Imported here because the generator module imports this one.
+    from parlo.reading.glossary import GlossEntry, PageGlossary
     from parlo.reports.generator import INTERVIEW_MARKER, InterviewAssessment, ReportFeedback
     from parlo.writing.engine import WritingFeedback
 
@@ -385,6 +386,16 @@ def demo_responder(schema: type[BaseModel], messages: list[ChatMessage]) -> Base
         return TurnAnalysis(corrections=_demo_corrections(last_user), word_usage=[])
     if schema is WritingFeedback:
         return _demo_writing_feedback(messages)
+    if schema is PageGlossary:
+        content = next((m.content for m in reversed(messages) if m.role == "user"), "")
+        first_line = content.partition("\n")[0]
+        forms = [f.strip() for f in first_line.removeprefix("Words:").split(",") if f.strip()]
+        return PageGlossary(
+            entries=[
+                GlossEntry(form=f, lemma=f, pos="palavra", meaning_pt=f"{f} (demonstração)")
+                for f in forms
+            ]
+        )
     if schema is ReportFeedback:
         interview = (
             InterviewAssessment(
