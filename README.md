@@ -1,6 +1,6 @@
 # Parlo
 
-Parlo é um tutor de conversação em inglês feito para brasileiros que querem praticar no trabalho, em entrevistas e no dia a dia. Você escolhe um cenário e um nível, conversa com um tutor de IA que fala em inglês e recebe correções de gramática, vocabulário e naturalidade, com explicações em português. Cada sessão traz seis palavras-alvo de um vocabulário real para você usar na conversa, e ao final há um relatório com o placar das palavras e pontos de melhoria. Existe uma demo pública limitada (uma sessão por visitante, dados apagados em 24 horas) e um modo para o dono da instância, sem esse limite.
+Parlo é um tutor de conversação em inglês feito para brasileiros que querem praticar no trabalho, em entrevistas e no dia a dia. Você escolhe um cenário e um nível, conversa com um tutor de IA que fala em inglês e recebe correções de gramática, vocabulário e naturalidade, com explicações em português. Cada sessão traz seis palavras-alvo de um vocabulário real para você usar na conversa, e ao final há um relatório com o placar das palavras e pontos de melhoria. Existe uma demo pública limitada (uma sessão de conversa e uma de escrita por visitante, dados apagados em 24 horas) e um modo para o dono da instância, sem esse limite.
 
 ## Módulos
 
