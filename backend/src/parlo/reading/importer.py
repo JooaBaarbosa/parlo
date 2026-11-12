@@ -96,6 +96,7 @@ async def import_book(db: AsyncSession, entry: BookEntry, raw: str) -> ImportRes
             if page.content_hash != content_hash:
                 page.text = text
                 page.content_hash = content_hash
+                page.glossed_at = None
                 await db.execute(delete(ReadingGloss).where(ReadingGloss.page_id == page.id))
                 changed += 1
 

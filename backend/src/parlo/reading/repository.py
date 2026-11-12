@@ -56,10 +56,9 @@ async def list_glosses(db: AsyncSession, page_id: int) -> list[tuple[ReadingGlos
 
 
 async def pages_without_glossary(db: AsyncSession) -> list[ReadingPage]:
-    has_gloss = select(ReadingGloss.page_id).where(ReadingGloss.page_id == ReadingPage.id)
     result = await db.execute(
         select(ReadingPage)
-        .where(~has_gloss.exists())
+        .where(ReadingPage.glossed_at.is_(None))
         .order_by(ReadingPage.book_id, ReadingPage.section, ReadingPage.page)
     )
     return list(result.scalars())

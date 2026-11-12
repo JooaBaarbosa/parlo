@@ -1,4 +1,6 @@
-from sqlalchemy import ForeignKey, Integer, Text, UniqueConstraint
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, Integer, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from parlo.db import Base
@@ -25,6 +27,8 @@ class ReadingPage(Base):
     section_title: Mapped[str] = mapped_column(Text)
     text: Mapped[str] = mapped_column(Text)  # paragraphs joined by a blank line
     content_hash: Mapped[str] = mapped_column(Text)  # sha256 hex of `text`
+    # Set once the glossary job has handled the page, even when it ended with no entries.
+    glossed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ReadingGloss(Base):

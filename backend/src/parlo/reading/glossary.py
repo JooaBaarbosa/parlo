@@ -1,5 +1,6 @@
 """Page glossaries: one LLM call per page, paid by the owner, run from the CLI."""
 
+from datetime import UTC, datetime
 from decimal import Decimal
 
 from pydantic import BaseModel
@@ -91,6 +92,8 @@ async def gloss_page(
     """
     forms = glossable_forms(page.text)
     if not forms:
+        page.glossed_at = datetime.now(UTC)
+        await db.commit()
         return 0
     glossary, usage = await _request_glossary(db, llm, settings, page.text, forms)
 
@@ -115,6 +118,7 @@ async def gloss_page(
                 word_id=word_ids.get(form, word_ids.get(normalize(entry.lemma))),
             )
         )
+    page.glossed_at = datetime.now(UTC)
     cost = estimate_cost(usage, settings.model_prices)
     await usage_repo.record_usage(db, session_id=None, owner_kind="owner", usage=usage, cost=cost)
     return len(kept)
@@ -125,11 +129,12 @@ def estimate_gloss_cost(pages: list[ReadingPage], settings: Settings) -> Decimal
     system = gloss_system()
     total = Decimal(0)
     for page in pages:
+        forms = glossable_forms(page.text)
+        if not forms:
+            continue
         usage = Usage(
             model=settings.gloss_model,
-            input_tokens=estimate_input_tokens(
-                system, gloss_messages(page.text, glossable_forms(page.text))
-            ),
+            input_tokens=estimate_input_tokens(system, gloss_messages(page.text, forms)),
             output_tokens=GLOSS_MAX_TOKENS,
         )
         total += estimate_cost(usage, settings.model_prices)
