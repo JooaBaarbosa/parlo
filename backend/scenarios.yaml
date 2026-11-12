@@ -68,5 +68,5 @@
     You are a kind doctor seeing the learner as a patient. Ask about symptoms, how long they last and daily habits, then explain simple advice in clear English. Check that the learner understands before moving on. Your goal is to help the learner practice describing health problems and following medical instructions.
   writing_task:
     genre: message
-    instruction: "Escreva uma mensagem à clínica para marcar uma consulta e descrever os seus sintomas."
+    instruction: "Escreva uma mensagem à clínica para marcar uma consulta e descrever os seus sintomas (use sintomas fictícios)."
     words: {beginner: [40, 80], intermediate: [80, 150], advanced: [120, 200]}
