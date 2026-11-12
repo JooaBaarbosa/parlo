@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from parlo import cli
 from parlo.reading import repository as repo
 from parlo.reading.catalog import BookEntry, load_catalog
 from parlo.reading.gutenberg import GutenbergFormatError
@@ -259,3 +260,36 @@ async def test_glosses_and_pages_without_glossary(db: AsyncSession) -> None:
     glosses = await repo.list_glosses(db, pages[0].id)
     assert [(g.form, word) for g, word in glosses] == [("harbour", None)]
     assert [p.id for p in await repo.pages_without_glossary(db)] == [p.id for p in pages[1:]]
+
+
+def test_cli_reports_each_book_and_exits_1_on_failure(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def fake_import(
+        catalog: Path, source_dir: Path | None
+    ) -> dict[str, ImportResult | Exception]:
+        return {"alice": ImportResult(pages=9, changed=9, removed=0), "peter": KeyError("x")}
+
+    monkeypatch.setattr(cli, "_import_readings", fake_import)
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["import-readings", "--catalog", str(READINGS / "readings.yaml")])
+
+    assert exit_info.value.code == 1
+    assert capsys.readouterr().out.splitlines() == [
+        "alice: 9 páginas (9 novas ou alteradas, 0 removidas)",
+        "peter: ERRO KeyError: 'x'",
+    ]
+
+
+def test_cli_exits_0_when_every_book_imports(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def fake_import(
+        catalog: Path, source_dir: Path | None
+    ) -> dict[str, ImportResult | Exception]:
+        return {"alice": ImportResult(pages=9, changed=0, removed=1)}
+
+    monkeypatch.setattr(cli, "_import_readings", fake_import)
+    cli.main(["import-readings"])
+
+    assert capsys.readouterr().out == "alice: 9 páginas (0 novas ou alteradas, 1 removidas)\n"
