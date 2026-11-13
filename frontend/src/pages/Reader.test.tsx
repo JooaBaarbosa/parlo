@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "../api/client"
@@ -100,12 +101,32 @@ describe("Reader", () => {
   it("lists page vocabulary alphabetically", async () => {
     renderAt(3)
     const section = (await screen.findByRole("heading", { name: "Vocabulário desta página" })).closest("section")!
-    const items = within(section).getAllByRole("listitem").map((li) => li.textContent)
+    const items = [...section.querySelectorAll(".reader-vocab-entry")].map((e) => e.textContent ?? "")
     expect(items).toHaveLength(3)
     expect(items[0]).toContain("rabbit")
     expect(items[0]).toContain("coelho")
     expect(items[1]).toContain("sailor's")
     expect(items[2]).toContain("wander")
+  })
+
+  it("separates form, class and meaning in the vocabulary for screen readers", async () => {
+    renderAt(3)
+    const section = (await screen.findByRole("heading", { name: "Vocabulário desta página" })).closest("section")!
+    const terms = section.querySelectorAll("dl dt")
+    const defs = section.querySelectorAll("dl dd")
+    expect([...terms].map((t) => t.textContent)).toEqual(["rabbit", "sailor's", "wander"])
+    expect(defs[0]).toHaveTextContent("substantivo")
+    expect(defs[1]).toHaveTextContent("coelho")
+  })
+
+  it("keeps glossary words out of the tab order: first Tab reaches a link or control", async () => {
+    getImpl = async () => makePage(1)
+    renderAt(1)
+    await screen.findByText("Página 1 de 12")
+    await userEvent.tab()
+    const focused = document.activeElement as HTMLElement
+    expect(focused.classList.contains("gloss-word")).toBe(false)
+    expect(focused).toHaveAccessibleName(/Próxima/)
   })
 
   it("shows the credit with the source link", async () => {

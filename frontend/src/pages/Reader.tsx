@@ -85,7 +85,7 @@ export default function Reader() {
         {paragraphs.map((tokens, p) => (
           <p key={p}>
             {tokens.map((t, i) => {
-              const key = `${data.page}:${p}:${i}`
+              const key = `${data.book.id}:${data.page}:${p}:${i}`
               const gloss = t.word ? data.glossary[t.word] : undefined
               if (!gloss) return t.text
               return (
@@ -132,15 +132,15 @@ export default function Reader() {
         {vocabulary.length === 0 ? (
           <p className="empty-hint">Nenhuma palavra com glossário nesta página.</p>
         ) : (
-          <ul>
+          <dl>
             {vocabulary.map(({ form, gloss }) => (
-              <li key={form}>
-                <strong lang="en">{form}</strong>
-                <span className="reader-vocab-pos">{gloss.pos}</span>
-                <span>{gloss.meaning_pt}</span>
-              </li>
+              <div key={form} className="reader-vocab-entry">
+                <dt lang="en">{form}</dt>
+                <dd className="reader-vocab-pos">{gloss.pos}</dd>
+                <dd>{gloss.meaning_pt}</dd>
+              </div>
             ))}
-          </ul>
+          </dl>
         )}
       </section>
 

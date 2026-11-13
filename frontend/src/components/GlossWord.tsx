@@ -14,19 +14,28 @@ const TAP_WINDOW_MS = 500
 export default function GlossWord({ text, gloss, open, onToggle }: Props) {
   const id = useId()
   const enteredAt = useRef(0)
+  const wrapper = useRef<HTMLSpanElement>(null)
 
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onToggle(false)
     }
+    const onPointerDown = (e: PointerEvent) => {
+      if (!wrapper.current?.contains(e.target as Node)) onToggle(false)
+    }
     document.addEventListener("keydown", onKey)
-    return () => document.removeEventListener("keydown", onKey)
+    document.addEventListener("pointerdown", onPointerDown)
+    return () => {
+      document.removeEventListener("keydown", onKey)
+      document.removeEventListener("pointerdown", onPointerDown)
+    }
   }, [open, onToggle])
 
   const extra = gloss.word
   return (
     <span
+      ref={wrapper}
       className="gloss"
       onMouseEnter={() => {
         enteredAt.current = Date.now()
@@ -36,8 +45,8 @@ export default function GlossWord({ text, gloss, open, onToggle }: Props) {
     >
       <button
         type="button"
-        className={`gloss-word${extra ? " gloss-word-rich" : ""}`}
-        aria-expanded={open}
+        className={`gloss-word${extra ? " gloss-word-dataset" : ""}`}
+        tabIndex={-1}
         aria-describedby={open ? id : undefined}
         onClick={() => {
           if (open && Date.now() - enteredAt.current < TAP_WINDOW_MS) return
