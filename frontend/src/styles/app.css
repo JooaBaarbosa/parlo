@@ -532,3 +532,140 @@
 .book-list li span {
   color: var(--muted);
 }
+
+.reader {
+  max-width: 65ch;
+  margin: 0 auto;
+}
+
+.reader-head h1 {
+  margin-bottom: 0.25rem;
+}
+
+.reader-section {
+  margin: 0;
+  font-weight: 600;
+}
+
+.reader-counter {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
+
+.reader-body {
+  margin-top: 1.5rem;
+  line-height: 1.7;
+}
+
+.reader-body p {
+  margin: 0 0 1.1em;
+}
+
+.gloss {
+  position: relative;
+}
+
+.gloss-word {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: help;
+  text-decoration: underline dotted var(--muted);
+  text-underline-offset: 0.2em;
+}
+
+.gloss-word-rich {
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+}
+
+/* Phone: tooltip is a card pinned to the bottom edge so it always fits. */
+.gloss-tip {
+  position: fixed;
+  left: 1rem;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.75rem 0.9rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+  font-size: 0.95rem;
+  line-height: 1.4;
+  animation: gloss-fade 0.12s ease-out;
+}
+
+@keyframes gloss-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (min-width: 40rem) {
+  .gloss-tip {
+    position: absolute;
+    left: 0;
+    right: auto;
+    bottom: auto;
+    top: 100%;
+    margin-top: 0.3rem;
+    width: max-content;
+    max-width: min(20rem, 80vw);
+  }
+}
+
+.gloss-form {
+  font-family: var(--font-display);
+}
+
+.gloss-lemma,
+.gloss-ipa,
+.gloss-level {
+  color: var(--muted);
+}
+
+.gloss-meaning {
+  font-weight: 600;
+}
+
+.gloss-def {
+  font-style: italic;
+}
+
+.reader-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 2rem 0;
+}
+
+.reader-vocab ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.reader-vocab li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.reader-vocab-pos {
+  color: var(--muted);
+}
+
+.reader-credit {
+  margin-top: 2rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
