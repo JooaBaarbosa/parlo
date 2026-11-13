@@ -181,3 +181,35 @@ export type TurnEvent =
   | ({ type: "analysis" } & AnalysisOut)
   | { type: "error"; code: string }
   | { type: "session_finished" }
+
+export interface Book {
+  id: string
+  title: string
+  author: string
+  level: Level
+  gutenberg_id: number
+  pages: number
+}
+
+export interface GlossWord {
+  ipa: string
+  level: Level
+  definition: string
+}
+
+export interface Gloss {
+  lemma: string
+  pos: string
+  meaning_pt: string
+  word: GlossWord | null
+}
+
+export interface ReadingPage {
+  book: Book
+  page: number
+  total_pages: number
+  section_title: string
+  paragraphs: string[]
+  glossary: Record<string, Gloss>
+  source_url: string
+}

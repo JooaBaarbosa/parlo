@@ -17,6 +17,11 @@ export default function Terms() {
         Não envie informações confidenciais. As mensagens são processadas pela API da Anthropic, conforme descrito na
         página de Privacidade.
       </p>
+      <h2>Textos de leitura</h2>
+      <p>
+        Os livros da leitura vêm do Project Gutenberg e estão em domínio público nos Estados Unidos. O glossário é
+        gerado por IA e pode conter erros; confira em um dicionário quando tiver dúvida.
+      </p>
     </article>
   )
 }
