@@ -55,6 +55,8 @@ services:
     command: >-
       sh -c "uv run alembic upgrade head
       && uv run parlo import-words tests/data/e2e_words.csv
+      && uv run parlo import-readings --catalog tests/data/readings/readings.yaml --source-dir tests/data/readings
+      && uv run parlo gloss-readings --yes
       && uv run uvicorn parlo.app:create_app --factory --host 0.0.0.0 --port 8000"
     depends_on:
       db:

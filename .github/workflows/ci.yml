@@ -90,12 +90,18 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Prepare backend and seed words
+      - name: Prepare backend, seed words and test books
         working-directory: backend
+        env:
+          # O provider fake nao gasta nada; o gloss-readings so exige precos configurados.
+          PARLO_LLM_PROVIDER: fake
+          PARLO_MODEL_PRICES: '{"claude-sonnet-5-5":{"input":"1","output":"5","cache_read":"0.1","cache_write":"1.25"},"claude-haiku-5-5":{"input":"1","output":"5","cache_read":"0.1","cache_write":"1.25"}}'
         run: |
           uv sync --locked
           uv run alembic upgrade head
           uv run parlo import-words tests/data/e2e_words.csv
+          uv run parlo import-readings --catalog tests/data/readings/readings.yaml --source-dir tests/data/readings
+          uv run parlo gloss-readings --yes
       - name: Install frontend and Playwright
         working-directory: frontend
         run: |
