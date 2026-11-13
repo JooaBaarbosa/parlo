@@ -53,7 +53,27 @@ Métricas:
 docker compose run --rm -e ANTHROPIC_API_KEY backend uv run python -m evals.run --model <id> --suite writing
 ```
 
-`--suite` aceita `conversation` (padrão) e `writing`.
+`--suite` aceita `conversation` (padrão), `writing` e `gloss`.
 
 | data | modelo | acerto do veredito | acurácia word_usage | recall must_flag |
 | --- | --- | --- | --- | --- |
+
+## Evals do glossário
+
+Os 12 casos de `backend/evals/gloss_cases.yaml` rodam o mesmo prompt do glossário de leitura em
+produção (`gloss_system` e `gloss_messages`) com o schema `PageGlossary`, sem banco. Cada caso é um
+trecho curto em inglês (`text`) com uma palavra ambígua (`form`) e a lista `accepted` de trechos em
+português. Os pares cobrem `bank` (margem e banco), `bark` (latir e casca), `light` (luz e leve),
+`match` (fósforo e partida), `fair` (justo e feira) e `spring` (primavera e nascente).
+
+Métrica:
+
+- **Acerto do significado:** fração dos casos em que o `meaning_pt` da forma contém algum trecho de
+  `accepted`, sem diferenciar maiúsculas. Forma ausente na resposta conta como erro.
+
+```
+docker compose run --rm -e ANTHROPIC_API_KEY backend uv run python -m evals.run --model <id> --suite gloss
+```
+
+| data | modelo | acerto do significado |
+| --- | --- | --- |
