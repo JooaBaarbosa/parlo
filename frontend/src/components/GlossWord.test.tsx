@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import { useState } from "react"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Gloss } from "../api/types"
 import GlossWord from "./GlossWord"
 
@@ -17,7 +17,62 @@ function Harness({ gloss }: { gloss: Gloss }) {
   return <GlossWord text="wandered" gloss={gloss} open={open} onToggle={setOpen} />
 }
 
+afterEach(() => {
+  vi.useRealTimers()
+})
+
 describe("GlossWord", () => {
+  it("is not in the tab order and is not a disclosure", () => {
+    render(<Harness gloss={full} />)
+    const btn = screen.getByRole("button", { name: "wandered" })
+    expect(btn).toHaveAttribute("tabindex", "-1")
+    expect(btn).not.toHaveAttribute("aria-expanded")
+  })
+
+  it("keeps the tooltip open for a click right after mouseenter (touch tap)", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1000)
+    render(<Harness gloss={full} />)
+    const btn = screen.getByRole("button", { name: "wandered" })
+    fireEvent.mouseEnter(btn)
+    fireEvent.click(btn)
+    expect(screen.getByRole("tooltip")).toBeInTheDocument()
+  })
+
+  it("closes on a click after the tap window", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1000)
+    render(<Harness gloss={full} />)
+    const btn = screen.getByRole("button", { name: "wandered" })
+    fireEvent.mouseEnter(btn)
+    vi.setSystemTime(2000)
+    fireEvent.click(btn)
+    expect(screen.queryByRole("tooltip")).toBeNull()
+  })
+
+  it("closes on pointerdown outside, but not inside the word or tooltip", () => {
+    render(
+      <>
+        <p data-testid="outside">elsewhere</p>
+        <Harness gloss={full} />
+      </>,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "wandered" }))
+    fireEvent.pointerDown(screen.getByRole("button", { name: "wandered" }))
+    fireEvent.pointerDown(screen.getByRole("tooltip"))
+    expect(screen.getByRole("tooltip")).toBeInTheDocument()
+    fireEvent.pointerDown(screen.getByTestId("outside"))
+    expect(screen.queryByRole("tooltip")).toBeNull()
+  })
+
+  it("underlines dataset words (dotted class) differently from other glossary words", () => {
+    const { unmount } = render(<GlossWord text="a" gloss={full} open={false} onToggle={() => {}} />)
+    expect(screen.getByRole("button")).toHaveClass("gloss-word-dataset")
+    unmount()
+    render(<GlossWord text="a" gloss={bare} open={false} onToggle={() => {}} />)
+    expect(screen.getByRole("button")).not.toHaveClass("gloss-word-dataset")
+  })
+
   it("opens on hover and shows the meaning", () => {
     render(<Harness gloss={full} />)
     expect(screen.queryByRole("tooltip")).toBeNull()

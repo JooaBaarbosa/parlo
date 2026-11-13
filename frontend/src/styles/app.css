@@ -572,13 +572,13 @@
   border: 0;
   padding: 0;
   cursor: help;
-  text-decoration: underline dotted var(--muted);
+  text-decoration: underline solid var(--line);
   text-underline-offset: 0.2em;
 }
 
-.gloss-word-rich {
-  text-decoration-color: var(--accent);
-  text-decoration-thickness: 2px;
+.gloss-word-dataset {
+  text-decoration-style: dotted;
+  text-decoration-color: var(--muted);
 }
 
 /* Phone: tooltip is a card pinned to the bottom edge so it always fits. */
@@ -646,18 +646,24 @@
   margin: 2rem 0;
 }
 
-.reader-vocab ul {
-  list-style: none;
-  padding: 0;
+.reader-vocab dl {
   margin: 0;
 }
 
-.reader-vocab li {
+.reader-vocab-entry {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem 1rem;
   padding: 0.5rem 0;
   border-bottom: 1px solid var(--line);
+}
+
+.reader-vocab dt {
+  font-weight: 700;
+}
+
+.reader-vocab dd {
+  margin: 0;
 }
 
 .reader-vocab-pos {
