@@ -1,0 +1,142 @@
+import { fireEvent, render, screen, within } from "@testing-library/react"
+import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { ApiError } from "../api/client"
+import type { ReadingPage } from "../api/types"
+import Reader from "./Reader"
+
+let getImpl: (path: string) => Promise<unknown>
+const getSpy = vi.fn((path: string) => getImpl(path))
+
+vi.mock("../api/client", async (orig) => ({
+  ...(await orig<typeof import("../api/client")>()),
+  api: { get: (path: string) => getSpy(path), post: vi.fn() },
+}))
+
+const book = { id: "alice", title: "Alice in Wonderland", author: "Lewis Carroll", level: "intermediate", gutenberg_id: 11, pages: 12 }
+
+function makePage(page: number, total = 12): ReadingPage {
+  return {
+    book: book as ReadingPage["book"],
+    page,
+    total_pages: total,
+    section_title: "Down the Rabbit-Hole",
+    paragraphs: ["Alice began to wander. Sailor’s hat, the rabbit and the zebra.", "Second paragraph here."],
+    glossary: {
+      wander: { lemma: "wander", pos: "verbo", meaning_pt: "vagar", word: null },
+      "sailor's": {
+        lemma: "sailor",
+        pos: "substantivo",
+        meaning_pt: "marinheiro",
+        word: { ipa: "/ˈseɪlər/", level: "beginner", definition: "a person who works on a ship" },
+      },
+      rabbit: { lemma: "rabbit", pos: "substantivo", meaning_pt: "coelho", word: null },
+    },
+    source_url: "https://www.gutenberg.org/ebooks/11",
+  }
+}
+
+function renderAt(page: number | string) {
+  return render(
+    <MemoryRouter initialEntries={[`/leitura/alice/${page}`]}>
+      <Routes>
+        <Route path="/leitura/:bookId/:page" element={<Reader />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+beforeEach(() => {
+  getImpl = async () => makePage(3)
+})
+afterEach(() => {
+  getSpy.mockClear()
+  localStorage.clear()
+})
+
+describe("Reader", () => {
+  it("fetches the page and renders titles, counter and paragraphs", async () => {
+    renderAt(3)
+    expect(await screen.findByRole("heading", { name: "Alice in Wonderland" })).toBeInTheDocument()
+    expect(getSpy).toHaveBeenCalledWith("/api/readings/alice/pages/3")
+    expect(screen.getByText("Down the Rabbit-Hole")).toBeInTheDocument()
+    expect(screen.getByText("Página 3 de 12")).toBeInTheDocument()
+    expect(screen.getByText("Second paragraph here.")).toBeInTheDocument()
+  })
+
+  it("makes only glossary words interactive, including typographic apostrophes", async () => {
+    renderAt(3)
+    await screen.findByText("Página 3 de 12")
+    const words = document.querySelectorAll("button.gloss-word")
+    expect([...words].map((b) => b.textContent)).toEqual(["wander", "Sailor’s", "rabbit"])
+    expect(screen.queryByRole("button", { name: "zebra" })).toBeNull()
+  })
+
+  it("keeps a single tooltip open at a time", async () => {
+    renderAt(3)
+    await screen.findByText("Página 3 de 12")
+    fireEvent.click(screen.getByRole("button", { name: "wander" }))
+    expect(screen.getByRole("tooltip")).toHaveTextContent("vagar")
+    fireEvent.click(screen.getByRole("button", { name: "rabbit" }))
+    const tips = screen.getAllByRole("tooltip")
+    expect(tips).toHaveLength(1)
+    expect(tips[0]).toHaveTextContent("coelho")
+  })
+
+  it("disables Anterior on page 1 and Próxima on the last page", async () => {
+    getImpl = async () => makePage(1)
+    const first = renderAt(1)
+    await screen.findByText("Página 1 de 12")
+    expect(screen.getByRole("button", { name: /Anterior/ })).toBeDisabled()
+    expect(screen.getByRole("link", { name: /Próxima/ })).toHaveAttribute("href", "/leitura/alice/2")
+    first.unmount()
+    getImpl = async () => makePage(12)
+    renderAt(12)
+    await screen.findByText("Página 12 de 12")
+    expect(screen.getByRole("button", { name: /Próxima/ })).toBeDisabled()
+    expect(screen.getByRole("link", { name: /Anterior/ })).toHaveAttribute("href", "/leitura/alice/11")
+  })
+
+  it("lists page vocabulary alphabetically", async () => {
+    renderAt(3)
+    const section = (await screen.findByRole("heading", { name: "Vocabulário desta página" })).closest("section")!
+    const items = within(section).getAllByRole("listitem").map((li) => li.textContent)
+    expect(items).toHaveLength(3)
+    expect(items[0]).toContain("rabbit")
+    expect(items[0]).toContain("coelho")
+    expect(items[1]).toContain("sailor's")
+    expect(items[2]).toContain("wander")
+  })
+
+  it("shows the credit with the source link", async () => {
+    renderAt(3)
+    await screen.findByText("Página 3 de 12")
+    const link = screen.getByRole("link", { name: /Project Gutenberg/ })
+    expect(link).toHaveAttribute("href", "https://www.gutenberg.org/ebooks/11")
+    expect(document.querySelector(".reader-credit")).toHaveTextContent("Lewis Carroll")
+  })
+
+  it("saves the last page read", async () => {
+    renderAt(3)
+    await screen.findByText("Página 3 de 12")
+    expect(localStorage.getItem("parlo:reading:alice")).toBe("3")
+  })
+
+  it("shows not found with a link back on 404", async () => {
+    getImpl = async () => {
+      throw new ApiError(404)
+    }
+    renderAt(99)
+    expect(await screen.findByText("Página não encontrada")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: /Voltar/ })).toHaveAttribute("href", "/leitura")
+    expect(localStorage.getItem("parlo:reading:alice")).toBeNull()
+  })
+
+  it("shows a generic error on other failures", async () => {
+    getImpl = async () => {
+      throw new ApiError(500)
+    }
+    renderAt(3)
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível carregar")
+  })
+})

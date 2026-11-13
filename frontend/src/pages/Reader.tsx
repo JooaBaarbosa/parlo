@@ -1,3 +1,156 @@
+import { ChevronLeft, ChevronRight } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import { Link, useParams } from "react-router-dom"
+import { api, ApiError } from "../api/client"
+import type { ReadingPage } from "../api/types"
+import GlossWord from "../components/GlossWord"
+import { saveLastPage } from "../reading/lastPage"
+import { tokenize } from "../reading/normalize"
+
+type Result = { kind: "ok"; data: ReadingPage } | { kind: "missing" } | { kind: "error" }
+
+/** A result belongs to the request it answered, so a new page shows "loading" without resetting state in the effect. */
+type State = { request: string; result: Result }
+
 export default function Reader() {
-  return <h1>Leitura</h1>
+  const { bookId = "", page = "1" } = useParams()
+  const request = `${bookId}/${page}`
+  const [state, setState] = useState<State | null>(null)
+  const [openKey, setOpenKey] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    api
+      .get<ReadingPage>(`/api/readings/${bookId}/pages/${page}`)
+      .then((data) => {
+        if (!active) return
+        saveLastPage(bookId, data.page)
+        setState({ request, result: { kind: "ok", data } })
+      })
+      .catch((e: unknown) => {
+        if (!active) return
+        setState({ request, result: e instanceof ApiError && e.status === 404 ? { kind: "missing" } : { kind: "error" } })
+      })
+    return () => {
+      active = false
+    }
+  }, [bookId, page, request])
+
+  const result = state?.request === request ? state.result : null
+  const data = result?.kind === "ok" ? result.data : null
+  const paragraphs = useMemo(() => (data ? data.paragraphs.map(tokenize) : []), [data])
+  const vocabulary = useMemo(() => {
+    if (!data) return []
+    const forms = new Set<string>()
+    for (const tokens of paragraphs) {
+      for (const t of tokens) {
+        if (t.word && data.glossary[t.word]) forms.add(t.word)
+      }
+    }
+    return [...forms].sort((a, b) => a.localeCompare(b, "en")).map((form) => ({ form, gloss: data.glossary[form] }))
+  }, [data, paragraphs])
+
+  if (result === null) return <p>Carregando...</p>
+  if (result.kind === "missing") {
+    return (
+      <section className="reader">
+        <h1>Página não encontrada</h1>
+        <Link to="/leitura">Voltar para os livros</Link>
+      </section>
+    )
+  }
+  if (!data) {
+    return (
+      <section className="reader">
+        <p className="error" role="alert">
+          Não foi possível carregar a página.
+        </p>
+        <Link to="/leitura">Voltar para os livros</Link>
+      </section>
+    )
+  }
+
+  const base = `/leitura/${data.book.id}`
+  return (
+    <article className="reader">
+      <header className="reader-head">
+        <h1>{data.book.title}</h1>
+        <p className="reader-section">{data.section_title}</p>
+        <p className="reader-counter">
+          Página {data.page} de {data.total_pages}
+        </p>
+      </header>
+
+      <div className="reader-body">
+        {paragraphs.map((tokens, p) => (
+          <p key={p}>
+            {tokens.map((t, i) => {
+              const key = `${data.page}:${p}:${i}`
+              const gloss = t.word ? data.glossary[t.word] : undefined
+              if (!gloss) return t.text
+              return (
+                <GlossWord
+                  key={key}
+                  text={t.text}
+                  gloss={gloss}
+                  open={openKey === key}
+                  onToggle={(open) => setOpenKey((cur) => (open ? key : cur === key ? null : cur))}
+                />
+              )
+            })}
+          </p>
+        ))}
+      </div>
+
+      <nav className="reader-nav" aria-label="Navegação entre páginas">
+        {data.page > 1 ? (
+          <Link to={`${base}/${data.page - 1}`} className="btn btn-secondary">
+            <ChevronLeft size={18} aria-hidden="true" />
+            Anterior
+          </Link>
+        ) : (
+          <button type="button" className="btn btn-secondary" disabled>
+            <ChevronLeft size={18} aria-hidden="true" />
+            Anterior
+          </button>
+        )}
+        {data.page < data.total_pages ? (
+          <Link to={`${base}/${data.page + 1}`} className="btn">
+            Próxima
+            <ChevronRight size={18} aria-hidden="true" />
+          </Link>
+        ) : (
+          <button type="button" className="btn" disabled>
+            Próxima
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
+        )}
+      </nav>
+
+      <section className="reader-vocab" aria-labelledby="reader-vocab-title">
+        <h2 id="reader-vocab-title">Vocabulário desta página</h2>
+        {vocabulary.length === 0 ? (
+          <p className="empty-hint">Nenhuma palavra com glossário nesta página.</p>
+        ) : (
+          <ul>
+            {vocabulary.map(({ form, gloss }) => (
+              <li key={form}>
+                <strong lang="en">{form}</strong>
+                <span className="reader-vocab-pos">{gloss.pos}</span>
+                <span>{gloss.meaning_pt}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <p className="reader-credit">
+        {data.book.author}, {data.book.title}. Fonte:{" "}
+        <a href={data.source_url} target="_blank" rel="noreferrer">
+          Project Gutenberg
+        </a>
+        .
+      </p>
+    </article>
+  )
 }
