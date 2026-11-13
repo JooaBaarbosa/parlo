@@ -114,3 +114,35 @@ class SessionSummaryOut(BaseModel):
     level: Level
     status: str
     created_at: datetime
+
+
+class BookOut(BaseModel):
+    id: str
+    title: str
+    author: str
+    level: Level
+    gutenberg_id: int
+    pages: int
+
+
+class GlossWordOut(BaseModel):
+    ipa: str
+    level: Level
+    definition: str
+
+
+class GlossOut(BaseModel):
+    lemma: str
+    pos: str
+    meaning_pt: str
+    word: GlossWordOut | None
+
+
+class PageOut(BaseModel):
+    book: BookOut
+    page: int
+    total_pages: int
+    section_title: str
+    paragraphs: list[str]
+    glossary: dict[str, GlossOut]
+    source_url: str

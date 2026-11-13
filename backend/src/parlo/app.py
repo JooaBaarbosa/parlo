@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from parlo.api import auth as auth_api
+from parlo.api import readings as readings_api
 from parlo.api import scenarios as scenarios_api
 from parlo.api import sessions as sessions_api
 from parlo.api import writing as writing_api
@@ -101,6 +102,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None) -
     app.include_router(scenarios_api.router)
     app.include_router(sessions_api.router)
     app.include_router(writing_api.router)
+    app.include_router(readings_api.router)
 
     @app.get("/api/health")
     async def health() -> dict[str, str]:
