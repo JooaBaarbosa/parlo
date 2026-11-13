@@ -62,6 +62,8 @@ async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
     # env.py calls asyncio.run, so migrations must run outside the event loop thread.
     await asyncio.to_thread(command.upgrade, Config("alembic.ini"), "head")
     eng = make_engine(database_url)
+    # The local test database is shared with the e2e API (seeded words and books): start empty.
+    await _truncate_all(eng)
     yield eng
     await eng.dispose()
 

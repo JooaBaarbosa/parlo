@@ -56,6 +56,7 @@ Em produção, o proxy reverso precisa sobrescrever o cabeçalho `X-Forwarded-Fo
 - Backend (Postgres do compose): `docker compose run --rm backend uv run pytest -v`, mais `uv run ruff check .` e `uv run mypy src`.
 - Frontend: `cd frontend && npm run check` (tipos, lint e testes) e `npm run build`.
 - E2E (Playwright, provider fake, com os fluxos de conversa, de escrita e de leitura): suba o backend de teste com `docker compose --profile e2e up -d api` e rode `cd frontend && npx playwright install chromium && npx playwright test`. O Playwright constrói e serve o frontend com `vite preview` (porta 4173). Sem Docker, defina `PARLO_DATABASE_URL`, aplique as migrações, importe `backend/tests/data/e2e_words.csv`, importe e gere o glossário dos livros de teste (`parlo import-readings --catalog tests/data/readings/readings.yaml --source-dir tests/data/readings` e `parlo gloss-readings --yes`, com `PARLO_LLM_PROVIDER=fake`) e deixe o Playwright iniciar o uvicorn (é o que o CI faz).
+- O pytest e o e2e compartilham o banco local de teste (`parlo_test`): o pytest esvazia o banco ao começar. Depois de rodar o pytest, recrie a API do e2e para semear de novo as palavras e os livros: `docker compose --profile e2e up -d --force-recreate api`.
 
 ## Evals
 
