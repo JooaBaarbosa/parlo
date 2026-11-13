@@ -1,16 +1,22 @@
 import yaml
 from evals.run import (
     CASES_PATH,
+    GLOSS_CASES_PATH,
     WRITING_CASES_PATH,
     CaseScore,
+    GlossCaseScore,
     WritingCaseScore,
     score_case,
+    score_gloss_case,
     score_writing_case,
     summarize,
+    summarize_gloss,
     summarize_writing,
 )
 
 from parlo.config import Settings
+from parlo.reading.glossary import GlossEntry, PageGlossary
+from parlo.reading.words import iter_words, normalize
 from parlo.scenarios.loader import load_scenarios
 from parlo.tutor.analysis import Correction, TurnAnalysis, WordUsage
 from parlo.writing.engine import WritingFeedback
@@ -214,3 +220,46 @@ def test_summarize_writing_totals_and_empty() -> None:
     assert empty.verdict_accuracy is None
     assert empty.usage_accuracy is None
     assert empty.flag_recall is None
+
+
+GLOSS_CASE = {
+    "id": "g1",
+    "text": "We sat on the bank of the river.",
+    "form": "bank",
+    "accepted": ["margem", "beira"],
+}
+
+
+def _glossary(*entries: tuple[str, str]) -> PageGlossary:
+    return PageGlossary(
+        entries=[GlossEntry(form=f, lemma=f, pos="substantivo", meaning_pt=m) for f, m in entries]
+    )
+
+
+def test_gloss_cases_file_is_valid() -> None:
+    cases = yaml.safe_load(GLOSS_CASES_PATH.read_text(encoding="utf-8"))
+    assert len(cases) >= 10
+    assert len({c["id"] for c in cases}) == len(cases)
+    for c in cases:
+        assert set(c) == {"id", "text", "form", "accepted"}, c["id"]
+        assert normalize(c["form"]) in set(iter_words(c["text"])), c["id"]
+        assert c["accepted"] and all(isinstance(a, str) and a for a in c["accepted"]), c["id"]
+    forms = {normalize(c["form"]) for c in cases}
+    assert {"bank", "bark", "light", "match", "fair"} <= forms
+
+
+def test_score_gloss_case() -> None:
+    hit = score_gloss_case(GLOSS_CASE, _glossary(("Bank", "Margem do rio")))
+    assert hit == GlossCaseScore(id="g1", correct=True)
+
+    miss = score_gloss_case(GLOSS_CASE, _glossary(("bank", "banco")))
+    assert miss.correct is False
+
+    absent = score_gloss_case(GLOSS_CASE, _glossary(("river", "rio")))
+    assert absent.correct is False
+
+
+def test_summarize_gloss_totals_and_empty() -> None:
+    total = summarize_gloss([GlossCaseScore("a", True), GlossCaseScore("b", False)])
+    assert total.accuracy == 1 / 2
+    assert summarize_gloss([]).accuracy is None

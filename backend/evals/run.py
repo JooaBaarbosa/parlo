@@ -1,7 +1,7 @@
-"""Avaliação da análise de turnos e da escrita: `python -m evals.run --model <id> [--suite ...]`.
+"""Avaliação de turnos, escrita e glossário: `python -m evals.run --model <id> [--suite ...]`.
 
 `--suite conversation` (padrão) avalia a análise de turnos; `--suite writing` avalia a correção
-da escrita.
+da escrita; `--suite gloss` avalia o significado do glossário de leitura.
 
 É uma medição, não um gate: o processo sai com código 0 sempre que a execução termina.
 """
@@ -18,6 +18,8 @@ import yaml
 
 from parlo.config import Settings
 from parlo.llm.base import ChatMessage, LLMClient, LLMError
+from parlo.reading.glossary import GLOSS_MAX_TOKENS, PageGlossary, gloss_messages, gloss_system
+from parlo.reading.words import normalize
 from parlo.scenarios.loader import Scenario, load_scenarios
 from parlo.tutor.analysis import TurnAnalysis, normalize_word_usage
 from parlo.tutor.engine import ANALYSIS_MAX_TOKENS
@@ -28,7 +30,8 @@ from parlo.writing.prompts import writing_messages, writing_system
 
 CASES_PATH = Path(__file__).parent / "cases.yaml"
 WRITING_CASES_PATH = Path(__file__).parent / "writing_cases.yaml"
-Suite = Literal["conversation", "writing"]
+GLOSS_CASES_PATH = Path(__file__).parent / "gloss_cases.yaml"
+Suite = Literal["conversation", "writing", "gloss"]
 
 
 @dataclass(frozen=True)
@@ -187,6 +190,57 @@ async def _run_writing_suite(llm: LLMClient, model: str) -> None:
     print(f"Recall must_flag: {_pct(total.flag_recall)}")
 
 
+@dataclass(frozen=True)
+class GlossCaseScore:
+    id: str
+    correct: bool
+
+
+@dataclass(frozen=True)
+class GlossSummary:
+    accuracy: float | None
+
+
+def score_gloss_case(case: dict[str, Any], glossary: PageGlossary) -> GlossCaseScore:
+    form = normalize(case["form"])
+    accepted: list[str] = [a.lower() for a in case["accepted"]]
+    meanings = [e.meaning_pt.lower() for e in glossary.entries if normalize(e.form) == form]
+    # A form missing from the answer has no meaning to match, so the case is wrong.
+    return GlossCaseScore(id=case["id"], correct=any(a in m for m in meanings for a in accepted))
+
+
+def summarize_gloss(scores: list[GlossCaseScore]) -> GlossSummary:
+    return GlossSummary(accuracy=_ratio(sum(1 for s in scores if s.correct), len(scores)))
+
+
+async def run_gloss_case(llm: LLMClient, model: str, case: dict[str, Any]) -> PageGlossary:
+    glossary, _usage = await llm.structured(
+        model=model,
+        system=gloss_system(),
+        messages=gloss_messages(case["text"], [case["form"]]),
+        schema=PageGlossary,
+        max_tokens=GLOSS_MAX_TOKENS,
+    )
+    return glossary
+
+
+async def _run_gloss_suite(llm: LLMClient, model: str) -> None:
+    cases: list[dict[str, Any]] = yaml.safe_load(GLOSS_CASES_PATH.read_text(encoding="utf-8"))
+    scores: list[GlossCaseScore] = []
+    for case in cases:
+        try:
+            glossary = await run_gloss_case(llm, model, case)
+        except LLMError as exc:
+            print(f"{case['id']}: ERRO ({exc})")
+            continue
+        s = score_gloss_case(case, glossary)
+        scores.append(s)
+        print(f"{s.id}: {'ok' if s.correct else 'errado'}")
+    total = summarize_gloss(scores)
+    print(f"\nModelo: {model}  casos avaliados: {len(scores)}/{len(cases)}")
+    print(f"Acerto do significado: {_pct(total.accuracy)}")
+
+
 async def main_async(model: str, suite: Suite = "conversation") -> None:
     import anthropic
 
@@ -195,6 +249,9 @@ async def main_async(model: str, suite: Suite = "conversation") -> None:
     llm = AnthropicLLM(anthropic.AsyncAnthropic(max_retries=2))
     if suite == "writing":
         await _run_writing_suite(llm, model)
+        return
+    if suite == "gloss":
+        await _run_gloss_suite(llm, model)
         return
     cases: list[dict[str, Any]] = yaml.safe_load(CASES_PATH.read_text(encoding="utf-8"))
     scores: list[CaseScore] = []
@@ -219,11 +276,11 @@ async def main_async(model: str, suite: Suite = "conversation") -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Avalia a análise de turnos e a escrita.")
+    parser = argparse.ArgumentParser(description="Avalia turnos, escrita e glossário de leitura.")
     parser.add_argument("--model", required=True, help="id do modelo Anthropic")
     parser.add_argument(
         "--suite",
-        choices=["conversation", "writing"],
+        choices=["conversation", "writing", "gloss"],
         default="conversation",
         help="conjunto de casos (padrão: conversation)",
     )
