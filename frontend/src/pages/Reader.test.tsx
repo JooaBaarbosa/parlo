@@ -180,6 +180,24 @@ describe("Reader", () => {
     expect(document.body).not.toHaveTextContent("undefined")
   })
 
+  it("moves focus to the page title after Próxima and Anterior, not on first load", async () => {
+    getImpl = async (path) => makePage(Number(path.split("/").pop()))
+    renderAt(3)
+    await screen.findByText("Página 3 de 12")
+    const title = screen.getByRole("heading", { level: 1, name: "Alice in Wonderland" })
+    expect(title).toHaveAttribute("tabindex", "-1")
+    expect(document.activeElement).not.toBe(title)
+
+    await userEvent.click(screen.getByRole("link", { name: /Próxima/ }))
+    await screen.findByText("Página 4 de 12")
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }))
+
+    ;(document.activeElement as HTMLElement).blur()
+    await userEvent.click(screen.getByRole("link", { name: /Anterior/ }))
+    await screen.findByText("Página 3 de 12")
+    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }))
+  })
+
   it("shows a generic error on other failures", async () => {
     getImpl = async () => {
       throw new ApiError(500)
