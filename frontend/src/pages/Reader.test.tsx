@@ -160,6 +160,15 @@ describe("Reader", () => {
     expect(localStorage.getItem("parlo:reading:alice")).toBeNull()
   })
 
+  it("shows not found on 422 (page number that is not a number)", async () => {
+    getImpl = async () => {
+      throw new ApiError(422)
+    }
+    renderAt("abc")
+    expect(await screen.findByText("Página não encontrada")).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
   it("shows a generic error on other failures", async () => {
     getImpl = async () => {
       throw new ApiError(500)

@@ -29,7 +29,9 @@ export default function Reader() {
       })
       .catch((e: unknown) => {
         if (!active) return
-        setState({ request, result: e instanceof ApiError && e.status === 404 ? { kind: "missing" } : { kind: "error" } })
+        // 422: the page in the URL is not a number, which is a missing page too.
+        const missing = e instanceof ApiError && (e.status === 404 || e.status === 422)
+        setState({ request, result: missing ? { kind: "missing" } : { kind: "error" } })
       })
     return () => {
       active = false
