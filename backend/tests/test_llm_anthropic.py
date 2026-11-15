@@ -173,7 +173,10 @@ async def test_stream_yields_deltas_and_usage() -> None:
 async def test_structured_validates_output() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
-        assert body["output_config"]["format"]["type"] == "json_schema"
+        output_format = body["output_config"]["format"]
+        assert output_format["type"] == "json_schema"
+        assert set(output_format["schema"]["required"]) == {"score", "note"}
+        assert output_format["schema"]["additionalProperties"] is False
         return httpx.Response(200, json=message_json('{"score": 3, "note": "ok"}'))
 
     result, usage = await make_llm(handler).structured(
@@ -192,7 +195,7 @@ async def test_structured_invalid_output_raises_llm_invalid_output() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=message_json('{"score": "high"}'))
 
-    with pytest.raises(LLMInvalidOutput):
+    with pytest.raises(LLMInvalidOutput) as exc_info:
         await make_llm(handler).structured(
             model=MODEL,
             system=SystemPrompt(stable="S"),
@@ -200,6 +203,30 @@ async def test_structured_invalid_output_raises_llm_invalid_output() -> None:
             schema=Verdict,
             max_tokens=100,
         )
+    usage = exc_info.value.usage
+    assert usage is not None
+    assert (usage.model, usage.input_tokens, usage.output_tokens) == (MODEL, 12, 9)
+
+
+async def test_structured_truncated_output_carries_billed_usage() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = {**message_json('{"score": 3, "no'), "stop_reason": "max_tokens"}
+        body["usage"] = {**USAGE, "output_tokens": 100}
+        return httpx.Response(200, json=body)
+
+    with pytest.raises(LLMInvalidOutput) as exc_info:
+        await make_llm(handler).structured(
+            model=MODEL,
+            system=SystemPrompt(stable="S"),
+            messages=[ChatMessage("user", "hi")],
+            schema=Verdict,
+            max_tokens=100,
+        )
+    assert "max_tokens" in str(exc_info.value)
+    usage = exc_info.value.usage
+    assert usage is not None
+    assert (usage.model, usage.input_tokens, usage.output_tokens) == (MODEL, 12, 100)
+    assert (usage.cache_read_tokens, usage.cache_write_tokens) == (7, 5)
 
 
 async def test_missing_structured_output_carries_billed_usage() -> None:
