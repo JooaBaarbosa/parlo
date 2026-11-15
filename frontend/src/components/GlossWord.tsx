@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from "react"
+import { useEffect, useRef } from "react"
 import { LEVEL_LABELS, type Gloss } from "../api/types"
 
 interface Props {
@@ -12,7 +12,6 @@ interface Props {
 const TAP_WINDOW_MS = 500
 
 export default function GlossWord({ text, gloss, open, onToggle }: Props) {
-  const id = useId()
   const enteredAt = useRef(0)
   const wrapper = useRef<HTMLSpanElement>(null)
 
@@ -43,34 +42,38 @@ export default function GlossWord({ text, gloss, open, onToggle }: Props) {
       }}
       onMouseLeave={() => onToggle(false)}
     >
-      <button
-        type="button"
+      {/* Plain text on purpose: a button per word makes screen readers announce "button" all
+          through the text. Keyboard and screen reader users get the "Vocabulário desta página"
+          list instead. */}
+      <span
         className={`gloss-word${extra ? " gloss-word-dataset" : ""}`}
-        tabIndex={-1}
-        aria-describedby={open ? id : undefined}
         onClick={() => {
           if (open && Date.now() - enteredAt.current < TAP_WINDOW_MS) return
           onToggle(!open)
         }}
       >
         {text}
-      </button>
+      </span>
       {open && (
-        <span role="tooltip" id={id} className="gloss-tip">
-          <strong className="gloss-form">{text}</strong>
-          <span className="gloss-lemma">
-            {gloss.lemma} ({gloss.pos})
+        // The wrapper's padding (not a margin) bridges the word and the card, so moving the
+        // mouse onto the tooltip stays inside the hover area (WCAG 1.4.13).
+        <span className="gloss-tip-wrap">
+          <span role="tooltip" className="gloss-tip">
+            <strong className="gloss-form">{text}</strong>
+            <span className="gloss-lemma">
+              {gloss.lemma} ({gloss.pos})
+            </span>
+            <span className="gloss-meaning">{gloss.meaning_pt}</span>
+            {extra && (
+              <>
+                <span className="gloss-ipa">{extra.ipa}</span>
+                <span className="gloss-level">{LEVEL_LABELS[extra.level]}</span>
+                <span className="gloss-def" lang="en">
+                  {extra.definition}
+                </span>
+              </>
+            )}
           </span>
-          <span className="gloss-meaning">{gloss.meaning_pt}</span>
-          {extra && (
-            <>
-              <span className="gloss-ipa">{extra.ipa}</span>
-              <span className="gloss-level">{LEVEL_LABELS[extra.level]}</span>
-              <span className="gloss-def" lang="en">
-                {extra.definition}
-              </span>
-            </>
-          )}
         </span>
       )}
     </span>

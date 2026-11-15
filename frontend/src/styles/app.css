@@ -566,11 +566,6 @@
 }
 
 .gloss-word {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  padding: 0;
   cursor: help;
   text-decoration: underline solid var(--line);
   text-underline-offset: 0.2em;
@@ -609,13 +604,18 @@
 }
 
 @media (min-width: 40rem) {
-  .gloss-tip {
+  /* padding-top, not margin: the gap belongs to the hovered element, so the mouse can move
+     from the word onto the tooltip without a mouseleave. */
+  .gloss-tip-wrap {
     position: absolute;
     left: 0;
-    right: auto;
-    bottom: auto;
     top: 100%;
-    margin-top: 0.3rem;
+    z-index: 10;
+    padding-top: 0.3rem;
+  }
+
+  .gloss-tip {
+    position: static;
     width: max-content;
     max-width: min(20rem, 80vw);
   }
