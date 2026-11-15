@@ -22,18 +22,20 @@ afterEach(() => {
 })
 
 describe("GlossWord", () => {
-  it("is not in the tab order and is not a disclosure", () => {
+  it("renders the word as plain text: no button, no role, not focusable", () => {
     render(<Harness gloss={full} />)
-    const btn = screen.getByRole("button", { name: "wandered" })
-    expect(btn).toHaveAttribute("tabindex", "-1")
-    expect(btn).not.toHaveAttribute("aria-expanded")
+    expect(screen.queryByRole("button")).toBeNull()
+    const word = screen.getByText("wandered", { selector: ".gloss-word" })
+    expect(word.tagName).toBe("SPAN")
+    expect(word).not.toHaveAttribute("role")
+    expect(word).not.toHaveAttribute("tabindex")
   })
 
   it("keeps the tooltip open for a click right after mouseenter (touch tap)", () => {
     vi.useFakeTimers()
     vi.setSystemTime(1000)
     render(<Harness gloss={full} />)
-    const btn = screen.getByRole("button", { name: "wandered" })
+    const btn = screen.getByText("wandered", { selector: ".gloss-word" })
     fireEvent.mouseEnter(btn)
     fireEvent.click(btn)
     expect(screen.getByRole("tooltip")).toBeInTheDocument()
@@ -43,7 +45,7 @@ describe("GlossWord", () => {
     vi.useFakeTimers()
     vi.setSystemTime(1000)
     render(<Harness gloss={full} />)
-    const btn = screen.getByRole("button", { name: "wandered" })
+    const btn = screen.getByText("wandered", { selector: ".gloss-word" })
     fireEvent.mouseEnter(btn)
     vi.setSystemTime(2000)
     fireEvent.click(btn)
@@ -57,8 +59,8 @@ describe("GlossWord", () => {
         <Harness gloss={full} />
       </>,
     )
-    fireEvent.click(screen.getByRole("button", { name: "wandered" }))
-    fireEvent.pointerDown(screen.getByRole("button", { name: "wandered" }))
+    fireEvent.click(screen.getByText("wandered", { selector: ".gloss-word" }))
+    fireEvent.pointerDown(screen.getByText("wandered", { selector: ".gloss-word" }))
     fireEvent.pointerDown(screen.getByRole("tooltip"))
     expect(screen.getByRole("tooltip")).toBeInTheDocument()
     fireEvent.pointerDown(screen.getByTestId("outside"))
@@ -67,27 +69,27 @@ describe("GlossWord", () => {
 
   it("underlines dataset words (dotted class) differently from other glossary words", () => {
     const { unmount } = render(<GlossWord text="a" gloss={full} open={false} onToggle={() => {}} />)
-    expect(screen.getByRole("button")).toHaveClass("gloss-word-dataset")
+    expect(screen.getByText("a", { selector: ".gloss-word" })).toHaveClass("gloss-word-dataset")
     unmount()
     render(<GlossWord text="a" gloss={bare} open={false} onToggle={() => {}} />)
-    expect(screen.getByRole("button")).not.toHaveClass("gloss-word-dataset")
+    expect(screen.getByText("a", { selector: ".gloss-word" })).not.toHaveClass("gloss-word-dataset")
   })
 
   it("opens on hover and shows the meaning", () => {
     render(<Harness gloss={full} />)
     expect(screen.queryByRole("tooltip")).toBeNull()
-    fireEvent.mouseEnter(screen.getByText("wandered"))
+    fireEvent.mouseEnter(screen.getByText("wandered", { selector: ".gloss-word" }))
     const tip = screen.getByRole("tooltip")
     expect(tip).toHaveTextContent("vagar")
     expect(tip).toHaveTextContent("wander")
     expect(tip).toHaveTextContent("verbo")
-    fireEvent.mouseLeave(screen.getByRole("button", { name: "wandered" }))
+    fireEvent.mouseLeave(screen.getByText("wandered", { selector: ".gloss-word" }))
     expect(screen.queryByRole("tooltip")).toBeNull()
   })
 
   it("toggles on click", () => {
     render(<Harness gloss={full} />)
-    const btn = screen.getByText("wandered")
+    const btn = screen.getByText("wandered", { selector: ".gloss-word" })
     fireEvent.click(btn)
     expect(screen.getByRole("tooltip")).toBeInTheDocument()
     fireEvent.click(btn)
@@ -96,7 +98,7 @@ describe("GlossWord", () => {
 
   it("closes on Escape", () => {
     render(<Harness gloss={full} />)
-    fireEvent.click(screen.getByText("wandered"))
+    fireEvent.click(screen.getByText("wandered", { selector: ".gloss-word" }))
     fireEvent.keyDown(document, { key: "Escape" })
     expect(screen.queryByRole("tooltip")).toBeNull()
   })
@@ -104,7 +106,7 @@ describe("GlossWord", () => {
   it("calls onToggle with the next state", () => {
     const onToggle = vi.fn()
     render(<GlossWord text="wandered" gloss={full} open={false} onToggle={onToggle} />)
-    fireEvent.click(screen.getByText("wandered"))
+    fireEvent.click(screen.getByText("wandered", { selector: ".gloss-word" }))
     expect(onToggle).toHaveBeenCalledWith(true)
   })
 
@@ -120,5 +122,16 @@ describe("GlossWord", () => {
     expect(tip2).toHaveTextContent("vagar")
     expect(tip2).not.toHaveTextContent("Intermediário")
     expect(tip2.querySelector(".gloss-ipa")).toBeNull()
+  })
+
+  it("puts the tooltip inside a padded wrapper of the hover area, so the gap does not close it", () => {
+    render(<Harness gloss={full} />)
+    fireEvent.mouseEnter(screen.getByText("wandered", { selector: ".gloss-word" }))
+    const tip = screen.getByRole("tooltip")
+    const wrap = tip.parentElement!
+    expect(wrap).toHaveClass("gloss-tip-wrap")
+    expect(wrap.closest(".gloss")).not.toBeNull()
+    fireEvent.mouseEnter(wrap)
+    expect(screen.getByRole("tooltip")).toBeInTheDocument()
   })
 })

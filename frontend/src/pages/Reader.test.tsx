@@ -68,17 +68,24 @@ describe("Reader", () => {
   it("makes only glossary words interactive, including typographic apostrophes", async () => {
     renderAt(3)
     await screen.findByText("Página 3 de 12")
-    const words = document.querySelectorAll("button.gloss-word")
+    const words = document.querySelectorAll(".gloss-word")
     expect([...words].map((b) => b.textContent)).toEqual(["wander", "Sailor’s", "rabbit"])
-    expect(screen.queryByRole("button", { name: "zebra" })).toBeNull()
+    expect(document.querySelector(".reader-body")!.textContent).toContain("zebra")
+  })
+
+  it("has no buttons inside the paragraphs, so screen readers read plain text", async () => {
+    renderAt(3)
+    await screen.findByText("Página 3 de 12")
+    const body = document.querySelector(".reader-body")!
+    expect(body.querySelectorAll("button, [role=button]")).toHaveLength(0)
   })
 
   it("keeps a single tooltip open at a time", async () => {
     renderAt(3)
     await screen.findByText("Página 3 de 12")
-    fireEvent.click(screen.getByRole("button", { name: "wander" }))
+    fireEvent.click(screen.getByText("wander", { selector: ".gloss-word" }))
     expect(screen.getByRole("tooltip")).toHaveTextContent("vagar")
-    fireEvent.click(screen.getByRole("button", { name: "rabbit" }))
+    fireEvent.click(screen.getByText("rabbit", { selector: ".gloss-word" }))
     const tips = screen.getAllByRole("tooltip")
     expect(tips).toHaveLength(1)
     expect(tips[0]).toHaveTextContent("coelho")
