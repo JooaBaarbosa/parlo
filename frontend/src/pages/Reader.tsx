@@ -40,13 +40,16 @@ export default function Reader() {
 
   const result = state?.request === request ? state.result : null
   const data = result?.kind === "ok" ? result.data : null
+  // Object.hasOwn: a plain lookup finds inherited names such as "constructor".
+  const glossFor = (word: string | null) =>
+    data && word && Object.hasOwn(data.glossary, word) ? data.glossary[word] : undefined
   const paragraphs = useMemo(() => (data ? data.paragraphs.map(tokenize) : []), [data])
   const vocabulary = useMemo(() => {
     if (!data) return []
     const forms = new Set<string>()
     for (const tokens of paragraphs) {
       for (const t of tokens) {
-        if (t.word && data.glossary[t.word]) forms.add(t.word)
+        if (t.word && Object.hasOwn(data.glossary, t.word)) forms.add(t.word)
       }
     }
     return [...forms].sort((a, b) => a.localeCompare(b, "en")).map((form) => ({ form, gloss: data.glossary[form] }))
@@ -88,7 +91,7 @@ export default function Reader() {
           <p key={p}>
             {tokens.map((t, i) => {
               const key = `${data.book.id}:${data.page}:${p}:${i}`
-              const gloss = t.word ? data.glossary[t.word] : undefined
+              const gloss = glossFor(t.word)
               if (!gloss) return t.text
               return (
                 <GlossWord

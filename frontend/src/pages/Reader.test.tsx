@@ -169,6 +169,17 @@ describe("Reader", () => {
     expect(screen.queryByRole("alert")).toBeNull()
   })
 
+  it("does not treat Object.prototype names like constructor as glossary words", async () => {
+    getImpl = async () => ({ ...makePage(3), paragraphs: ["The constructor of the toString wander."] })
+    renderAt(3)
+    await screen.findByText("Página 3 de 12")
+    const words = [...document.querySelectorAll(".gloss-word")].map((w) => w.textContent)
+    expect(words).toEqual(["wander"])
+    fireEvent.click(screen.getByText(/constructor/))
+    expect(screen.queryByRole("tooltip")).toBeNull()
+    expect(document.body).not.toHaveTextContent("undefined")
+  })
+
   it("shows a generic error on other failures", async () => {
     getImpl = async () => {
       throw new ApiError(500)
