@@ -25,10 +25,12 @@ export default function App() {
             Parlo
           </Link>
           <div className="topbar-links">
-            <Link to="/leitura" className="topnav-link">
-              <BookOpen size={18} aria-hidden="true" />
-              Leitura
-            </Link>
+            <nav className="topnav" aria-label="Principal">
+              <Link to="/leitura" className="topnav-link">
+                <BookOpen size={18} aria-hidden="true" />
+                Leitura
+              </Link>
+            </nav>
             <TopNav />
           </div>
         </header>
