@@ -100,7 +100,10 @@ async def _gloss_readings(assume_yes: bool) -> int:
             # A rollback after a failed page expires the loaded pages, so keep plain values
             # and reload each page by id.
             queue = [(p.id, f"{p.book_id} seção {p.section} página {p.page}") for p in pages]
-            print(f"{len(pages)} páginas, custo estimado até US$ {cost:.2f}")
+            print(
+                f"{len(pages)} páginas, custo estimado até US$ {cost:.2f}, "
+                "contando uma nova tentativa por lote"
+            )
             if not assume_yes:
                 try:
                     answer = await asyncio.to_thread(input, "Continuar? [s/N] ")

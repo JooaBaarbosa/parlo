@@ -1,4 +1,4 @@
-"""Page glossaries: one LLM call per page, paid by the owner, run from the CLI."""
+"""Page glossaries: one LLM call per batch of forms, paid by the owner, run from the CLI."""
 
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -17,6 +17,7 @@ from parlo.tutor.spend import estimate_input_tokens
 from parlo.vocab.models import Word
 
 GLOSS_MAX_TOKENS = 8192
+GLOSS_BATCH_SIZE = 100
 MEANING_MAX_CHARS = 60
 
 _SYSTEM = """\
@@ -75,11 +76,19 @@ async def _request_glossary(
         except LLMInvalidOutput as exc:
             last_error = exc
             if exc.usage is not None:
-                cost = estimate_cost(exc.usage, settings.model_prices)
-                await usage_repo.record_usage(
-                    db, session_id=None, owner_kind="owner", usage=exc.usage, cost=cost
-                )
+                await _record(db, settings, exc.usage, commit=True)
     raise LLMError("Invalid glossary output twice") from last_error
+
+
+def _batches(forms: list[str]) -> list[list[str]]:
+    return [forms[i : i + GLOSS_BATCH_SIZE] for i in range(0, len(forms), GLOSS_BATCH_SIZE)]
+
+
+async def _record(db: AsyncSession, settings: Settings, usage: Usage, *, commit: bool) -> None:
+    cost = estimate_cost(usage, settings.model_prices)
+    await usage_repo.record_usage(
+        db, session_id=None, owner_kind="owner", usage=usage, cost=cost, commit=commit
+    )
 
 
 async def gloss_page(
@@ -87,19 +96,32 @@ async def gloss_page(
 ) -> int:
     """Gloss one page and return how many entries were saved.
 
-    The entries and the usage row go out in a single commit (the one inside `record_usage`),
-    so a page ends up with its whole glossary or with none.
+    The forms go out in batches of `GLOSS_BATCH_SIZE`, each with the whole page text, so a
+    long page does not overflow `GLOSS_MAX_TOKENS`. The entries and the usage rows of every
+    batch go out in a single commit, so a page ends up with its whole glossary or with none.
+    If a batch fails, only the usage already billed is stored.
     """
     forms = glossable_forms(page.text)
     if not forms:
         page.glossed_at = datetime.now(UTC)
         await db.commit()
         return 0
-    glossary, usage = await _request_glossary(db, llm, settings, page.text, forms)
+    entries: list[GlossEntry] = []
+    usages: list[Usage] = []
+    try:
+        for batch in _batches(forms):
+            glossary, usage = await _request_glossary(db, llm, settings, page.text, batch)
+            entries.extend(glossary.entries)
+            usages.append(usage)
+    except LLMError:
+        for usage in usages:
+            await _record(db, settings, usage, commit=False)
+        await db.commit()
+        raise
 
     allowed = set(forms)
     kept: dict[str, GlossEntry] = {}
-    for entry in glossary.entries:
+    for entry in entries:
         form = normalize(entry.form)
         if form in allowed:
             kept.setdefault(form, entry)
@@ -119,23 +141,23 @@ async def gloss_page(
             )
         )
     page.glossed_at = datetime.now(UTC)
-    cost = estimate_cost(usage, settings.model_prices)
-    await usage_repo.record_usage(db, session_id=None, owner_kind="owner", usage=usage, cost=cost)
+    for usage in usages:
+        await _record(db, settings, usage, commit=False)
+    await db.commit()
     return len(kept)
 
 
 def estimate_gloss_cost(pages: list[ReadingPage], settings: Settings) -> Decimal:
-    """Worst case: the estimated input of each page plus a full `GLOSS_MAX_TOKENS` answer."""
+    """Worst case: for every batch, the estimated input plus a full `GLOSS_MAX_TOKENS` answer,
+    counted twice because an invalid answer gets one more try."""
     system = gloss_system()
     total = Decimal(0)
     for page in pages:
-        forms = glossable_forms(page.text)
-        if not forms:
-            continue
-        usage = Usage(
-            model=settings.gloss_model,
-            input_tokens=estimate_input_tokens(system, gloss_messages(page.text, forms)),
-            output_tokens=GLOSS_MAX_TOKENS,
-        )
-        total += estimate_cost(usage, settings.model_prices)
+        for batch in _batches(glossable_forms(page.text)):
+            usage = Usage(
+                model=settings.gloss_model,
+                input_tokens=estimate_input_tokens(system, gloss_messages(page.text, batch)),
+                output_tokens=GLOSS_MAX_TOKENS,
+            )
+            total += 2 * estimate_cost(usage, settings.model_prices)
     return total
