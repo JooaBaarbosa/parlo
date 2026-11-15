@@ -25,9 +25,21 @@ test("reading flow: open a book, see a gloss, turn the page, resume from page 2,
   await word.hover()
   await expect(page.getByRole("tooltip")).toContainText("(demonstração)")
   await expect(page.getByRole("tooltip")).toContainText(form)
+  // The mouse can travel from the word down onto the tooltip without closing it (WCAG 1.4.13).
+  const wordBox = (await word.boundingBox())!
+  const tipBox = (await page.getByRole("tooltip").boundingBox())!
+  const x = wordBox.x + Math.min(wordBox.width, tipBox.width) / 2
+  const fromY = wordBox.y + wordBox.height / 2
+  const toY = tipBox.y + tipBox.height / 2
+  await page.mouse.move(x, fromY)
+  // One step per pixel, so the pointer really passes through any gap between the two.
+  await page.mouse.move(x, toY, { steps: Math.ceil(toY - fromY) })
+  await expect(page.getByRole("tooltip")).toBeVisible()
 
   await page.getByRole("link", { name: /Próxima/ }).click()
   await expect(page.getByText(/Página 2 de \d+/)).toBeVisible()
+  // The new page's title takes focus so screen readers announce it.
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused()
 
   await expect(page.locator(".reader-credit")).toContainText("Jane Tester, A Small Tale")
   await expect(page.getByRole("link", { name: "Project Gutenberg" })).toHaveAttribute(
