@@ -6,19 +6,21 @@ Parlo é um tutor de conversação em inglês feito para brasileiros que querem 
 
 - Módulo 1, conversação: você conversa com o tutor, recebe correções a cada mensagem e um relatório ao final.
 - Módulo 2, produção escrita: na nova sessão, escolha o modo Escrita. Você escreve uma frase para cada palavra-alvo e, no fim, um texto curto que usa as palavras. Cada texto é corrigido pelo tutor, com versão melhorada e comentário em português, e você pode reescrever uma vez ou pular uma frase. O relatório mostra o placar das palavras, a seção Tarefa com as tentativas e as correções da sessão.
-- Módulo 3, leitura: o link Leitura no cabeçalho abre uma lista de livros em inglês (domínio público), agrupados por nível e sem exigir login. O texto é dividido em páginas, e passar o mouse (ou tocar, ou usar o teclado) numa palavra mostra o significado em português, com lema e classe gramatical; palavras do vocabulário do Parlo trazem também IPA, nível e definição. O app lembra a última página de cada livro neste navegador e oferece "Continuar na página N".
+- Módulo 3, leitura: o link Leitura no cabeçalho abre uma lista de livros em inglês (domínio público), agrupados por nível e sem exigir login. O texto é dividido em páginas, e passar o mouse (ou tocar) numa palavra mostra o significado em português, com lema e classe gramatical; palavras do vocabulário do Parlo trazem também IPA, nível e definição. Para teclado e leitor de tela, a lista "Vocabulário desta página", abaixo do texto, traz os mesmos significados. O app lembra a última página de cada livro neste navegador e oferece "Continuar na página N".
 
 ### Leitura: importar livros e gerar o glossário
 
-Os livros vêm do [Project Gutenberg](https://www.gutenberg.org/) e cada página exibe o crédito e o link da fonte. Os dois comandos abaixo rodam no backend (com `docker compose run --rm backend uv run ...`):
+Os livros vêm do [Project Gutenberg](https://www.gutenberg.org/) e cada página exibe o crédito e o link da fonte. Os comandos abaixo rodam no backend (com `docker compose run --rm backend uv run ...`), nesta ordem:
 
 ```bash
-parlo import-readings --catalog <catalogo.yaml> --source-dir <pasta dos textos>
+parlo import-words --download # antes do glossário, para ligar as palavras ao dataset
+parlo import-readings         # baixa os 9 livros do backend/readings.yaml
 parlo gloss-readings          # pede confirmação; use --yes para pular
 ```
 
-- `import-readings` lê o catálogo YAML (id, número no Gutenberg, título, autor, nível, padrão das seções), usa os textos `pg{numero}.txt` da pasta indicada e divide cada livro em páginas. Reimportar só altera o que mudou. O catálogo e os textos de teste estão em `backend/tests/data/readings`.
-- `gloss-readings` gera o glossário em português das páginas que ainda não têm um, com o modelo definido em `PARLO_GLOSS_MODEL`, que precisa ter preço em `PARLO_MODEL_PRICES`. Com o provider real ele gasta créditos da Anthropic: o comando mostra o custo estimado e pede confirmação antes de começar. Com `PARLO_LLM_PROVIDER=fake` não há custo e os significados são de demonstração.
+- `import-readings` sem flags é o uso em produção: lê o catálogo `backend/readings.yaml` (id, número no Gutenberg, título, autor, nível, padrão das seções), baixa do Gutenberg os 9 livros listados, com uma pausa de 2 segundos entre os downloads, e divide cada livro em páginas. Reimportar só altera o que mudou. Para testes, `--catalog <catalogo.yaml>` escolhe outro catálogo e `--source-dir <pasta>` lê os textos `pg{numero}.txt` dessa pasta em vez de baixar; o catálogo e os textos de teste estão em `backend/tests/data/readings`.
+- `import-words` precisa rodar antes de `gloss-readings`: o glossário liga cada palavra ao vocabulário do Parlo no momento em que é gerado, e uma palavra que ainda não está no banco fica sem IPA, nível e definição.
+- `gloss-readings` gera o glossário em português das páginas que ainda não têm um, com o modelo definido em `PARLO_GLOSS_MODEL`, que precisa ter preço em `PARLO_MODEL_PRICES`. As palavras de cada página vão em lotes de até 100 por chamada. Com o provider real ele gasta créditos da Anthropic: o comando mostra o custo estimado no pior caso, contando uma nova tentativa por lote, e pede confirmação antes de começar. Com `PARLO_LLM_PROVIDER=fake` não há custo e os significados são de demonstração.
 
 ## Stack
 
