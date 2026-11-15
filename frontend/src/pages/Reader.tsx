@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Link, useParams } from "react-router-dom"
 import { api, ApiError } from "../api/client"
 import type { ReadingPage } from "../api/types"
@@ -17,6 +17,9 @@ export default function Reader() {
   const request = `${bookId}/${page}`
   const [state, setState] = useState<State | null>(null)
   const [openKey, setOpenKey] = useState<string | null>(null)
+  const title = useRef<HTMLHeadingElement>(null)
+  /** Set by Anterior/Próxima so the new page's title takes focus and screen readers announce it. */
+  const focusTitle = useRef(false)
 
   useEffect(() => {
     let active = true
@@ -44,6 +47,13 @@ export default function Reader() {
   const glossFor = (word: string | null) =>
     data && word && Object.hasOwn(data.glossary, word) ? data.glossary[word] : undefined
   const paragraphs = useMemo(() => (data ? data.paragraphs.map(tokenize) : []), [data])
+  useEffect(() => {
+    if (data && focusTitle.current) {
+      focusTitle.current = false
+      title.current?.focus()
+    }
+  }, [data])
+
   const vocabulary = useMemo(() => {
     if (!data) return []
     const forms = new Set<string>()
@@ -76,10 +86,15 @@ export default function Reader() {
   }
 
   const base = `/leitura/${data.book.id}`
+  const turnPage = () => {
+    focusTitle.current = true
+  }
   return (
     <article className="reader">
       <header className="reader-head">
-        <h1>{data.book.title}</h1>
+        <h1 ref={title} tabIndex={-1}>
+          {data.book.title}
+        </h1>
         <p className="reader-section">{data.section_title}</p>
         <p className="reader-counter">
           Página {data.page} de {data.total_pages}
@@ -109,7 +124,7 @@ export default function Reader() {
 
       <nav className="reader-nav" aria-label="Navegação entre páginas">
         {data.page > 1 ? (
-          <Link to={`${base}/${data.page - 1}`} className="btn btn-secondary">
+          <Link to={`${base}/${data.page - 1}`} className="btn btn-secondary" onClick={turnPage}>
             <ChevronLeft size={18} aria-hidden="true" />
             Anterior
           </Link>
@@ -120,7 +135,7 @@ export default function Reader() {
           </button>
         )}
         {data.page < data.total_pages ? (
-          <Link to={`${base}/${data.page + 1}`} className="btn">
+          <Link to={`${base}/${data.page + 1}`} className="btn" onClick={turnPage}>
             Próxima
             <ChevronRight size={18} aria-hidden="true" />
           </Link>
