@@ -1,6 +1,8 @@
 import asyncio
+import string
 from datetime import UTC, datetime
 from decimal import Decimal
+from itertools import product
 
 import pytest
 from pydantic import BaseModel
@@ -14,6 +16,7 @@ from parlo.llm.base import ChatMessage, LLMError, LLMInvalidOutput, Usage
 from parlo.llm.fake import FakeLLM
 from parlo.reading import repository as repo
 from parlo.reading.glossary import (
+    GLOSS_BATCH_SIZE,
     GLOSS_MAX_TOKENS,
     GlossEntry,
     PageGlossary,
@@ -188,7 +191,8 @@ def test_estimate_gloss_cost_positive(settings: Settings) -> None:
     ]
     one = estimate_gloss_cost(pages[:1], settings)
     price = settings.model_prices[settings.gloss_model]
-    assert one > price.output * GLOSS_MAX_TOKENS / 1_000_000
+    # One batch, counting the retry: at least two full answers.
+    assert one > price.output * GLOSS_MAX_TOKENS * 2 / 1_000_000
     assert estimate_gloss_cost(pages, settings) == one * 2
     assert estimate_gloss_cost([], settings) == Decimal(0)
 
@@ -240,7 +244,9 @@ async def test_cli_aborts_without_confirmation(
 
     monkeypatch.setattr("builtins.input", eof)
     assert await asyncio.to_thread(_cli, ["gloss-readings"]) == 1
-    assert "1 páginas, custo estimado até US$" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "1 páginas, custo estimado até US$" in out
+    assert "contando uma nova tentativa por lote" in out
     assert await _gloss_count(engine) == 0
 
 
@@ -375,3 +381,70 @@ async def test_cli_failed_page_does_not_stop_the_others(
     summary = out.split("Páginas que falharam:")[1]
     assert "b seção 1 página 1" in summary
     assert "página 2" not in summary
+
+
+def _many_forms(count: int) -> list[str]:
+    letters = string.ascii_lowercase
+    return ["zq" + a + b for a, b in product(letters, letters)][:count]
+
+
+BIG_FORMS = _many_forms(250)
+BIG_TEXT = " ".join(BIG_FORMS) + "."
+
+
+def _requested_forms(call: dict[str, object]) -> list[str]:
+    messages = call["messages"]
+    assert isinstance(messages, list)
+    words_line, _, rest = messages[0].content.partition("\nText:\n")
+    assert rest == BIG_TEXT
+    return words_line.removeprefix("Words: ").split(", ")
+
+
+async def test_large_page_glossed_in_batches(db: AsyncSession, settings: Settings) -> None:
+    page = await _page(db, BIG_TEXT)
+    batches = [BIG_FORMS[:100], BIG_FORMS[100:200], BIG_FORMS[200:]]
+    llm = _scripted(*[[_entry(f) for f in batch] for batch in batches])
+
+    assert await gloss_page(db, llm, settings, page) == 250
+
+    assert GLOSS_BATCH_SIZE == 100
+    assert len(llm.calls) == 3
+    assert [_requested_forms(c) for c in llm.calls] == batches
+    assert set(await _glosses(db, page.id)) == set(BIG_FORMS)
+    usage = (await db.execute(select(LLMUsage))).scalars().all()
+    assert len(usage) == 3
+    assert (await _reload(db, page.id)).glossed_at is not None
+
+
+async def test_batch_invalid_twice_fails_whole_page_but_keeps_usage(
+    db: AsyncSession, settings: Settings
+) -> None:
+    page = await _page(db, BIG_TEXT)
+    billed = Usage(model=settings.gloss_model, input_tokens=100, output_tokens=8192)
+    llm = _scripted(
+        [_entry(f) for f in BIG_FORMS[:100]],
+        LLMInvalidOutput("truncated", usage=billed),
+        LLMInvalidOutput("truncated again", usage=billed),
+    )
+
+    with pytest.raises(LLMError):
+        await gloss_page(db, llm, settings, page)
+    await db.rollback()
+
+    assert len(llm.calls) == 3
+    assert await _glosses(db, page.id) == {}
+    assert (await _reload(db, page.id)).glossed_at is None
+    rows = (await db.execute(select(LLMUsage).order_by(LLMUsage.id))).scalars().all()
+    # The successful first batch and both invalid attempts were billed.
+    assert len(rows) == 3
+    assert [r.output_tokens for r in rows].count(8192) == 2
+
+
+def test_estimate_gloss_cost_counts_every_batch_with_retry(settings: Settings) -> None:
+    big = ReadingPage(
+        book_id="b", section=1, page=1, section_title="S", text=BIG_TEXT, content_hash="h"
+    )
+    price = settings.model_prices[settings.gloss_model]
+    worst_output = price.output * GLOSS_MAX_TOKENS / 1_000_000
+    # 3 batches, each with one retry.
+    assert estimate_gloss_cost([big], settings) > worst_output * 6

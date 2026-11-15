@@ -177,7 +177,9 @@ async def record_usage(
     owner_kind: OwnerKind,
     usage: Usage,
     cost: Decimal,
-) -> int:
+    commit: bool = True,
+) -> int | None:
+    """Add a usage row; returns its id when committed (`commit=False` leaves it pending)."""
     row = LLMUsage(
         session_id=session_id,
         owner_kind=owner_kind,
@@ -189,6 +191,8 @@ async def record_usage(
         estimated_cost=cost,
     )
     db.add(row)
+    if not commit:
+        return None
     await db.commit()
     return row.id
 
