@@ -99,7 +99,8 @@ Os textos não ficam no git: são baixados na importação, como o CSV do datase
 
 1. Para cada página sem glossário, extrai as formas distintas (regra da seção 4.3), menos as
    palavras funcionais.
-2. Uma chamada `llm.structured` por página, com o texto da página e a lista de formas. O schema:
+2. Chamadas `llm.structured` por página, em lotes de no máximo 100 formas (o texto da página vai em
+   todos os lotes); as entradas de todos os lotes são gravadas juntas. O schema:
 
    ```
    PageGlossary
