@@ -1,0 +1,51 @@
+# Casos de avaliação do glossário. Cada caso é um trecho curto em inglês com uma palavra ambígua.
+# form: a forma a glosar (aparece em text). accepted: trechos em português; basta meaning_pt conter
+# um deles (sem diferenciar maiúsculas).
+- id: bank-river
+  text: "We sat on the bank of the river and watched the boats."
+  form: bank
+  accepted: ["margem", "beira"]
+- id: bank-money
+  text: "She went to the bank to deposit her salary."
+  form: bank
+  accepted: ["banco"]
+- id: bark-dog
+  text: "The dog began to bark at the stranger."
+  form: bark
+  accepted: ["latir", "latido", "ladrar"]
+- id: bark-tree
+  text: "The bark of the old oak was rough and covered with moss."
+  form: bark
+  accepted: ["casca"]
+- id: light-lamp
+  text: "He turned on the light and began to read."
+  form: light
+  accepted: ["luz", "lâmpada"]
+- id: light-weight
+  text: "The box was so light that the child carried it alone."
+  form: light
+  accepted: ["leve", "leveza"]
+- id: match-fire
+  text: "He struck a match and lit the candle."
+  form: match
+  accepted: ["fósforo"]
+- id: match-game
+  text: "We watched the football match on Saturday evening."
+  form: match
+  accepted: ["partida", "jogo"]
+- id: fair-justice
+  text: "It is not fair to blame him for what happened."
+  form: fair
+  accepted: ["justo", "justa", "injusto", "justiça"]
+- id: fair-market
+  text: "Every summer the village holds a fair with games and food."
+  form: fair
+  accepted: ["feira", "festa"]
+- id: spring-season
+  text: "The flowers open in spring, after the cold winter."
+  form: spring
+  accepted: ["primavera"]
+- id: spring-water
+  text: "They drank cool water from a spring in the hills."
+  form: spring
+  accepted: ["nascente", "fonte", "manancial"]

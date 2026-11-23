@@ -496,3 +496,182 @@
 .comment {
   color: var(--muted);
 }
+
+.topbar-links {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.book-group {
+  margin-top: 1.5rem;
+}
+
+.book-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.book-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.book-list li div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+}
+
+.book-list li span {
+  color: var(--muted);
+}
+
+.reader {
+  max-width: 65ch;
+  margin: 0 auto;
+}
+
+.reader-head h1 {
+  margin-bottom: 0.25rem;
+}
+
+.reader-section {
+  margin: 0;
+  font-weight: 600;
+}
+
+.reader-counter {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+}
+
+.reader-body {
+  margin-top: 1.5rem;
+  line-height: 1.7;
+}
+
+.reader-body p {
+  margin: 0 0 1.1em;
+}
+
+.gloss {
+  position: relative;
+}
+
+.gloss-word {
+  cursor: help;
+  text-decoration: underline solid var(--line);
+  text-underline-offset: 0.2em;
+}
+
+.gloss-word-dataset {
+  text-decoration-style: dotted;
+  text-decoration-color: var(--muted);
+}
+
+/* Phone: tooltip is a card pinned to the bottom edge so it always fits. */
+.gloss-tip {
+  position: fixed;
+  left: 1rem;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.75rem 0.9rem;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+  font-size: 0.95rem;
+  line-height: 1.4;
+  animation: gloss-fade 0.12s ease-out;
+}
+
+@keyframes gloss-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (min-width: 40rem) {
+  /* padding-top, not margin: the gap belongs to the hovered element, so the mouse can move
+     from the word onto the tooltip without a mouseleave. */
+  .gloss-tip-wrap {
+    position: absolute;
+    left: 0;
+    top: 100%;
+    z-index: 10;
+    padding-top: 0.3rem;
+  }
+
+  .gloss-tip {
+    position: static;
+    width: max-content;
+    max-width: min(20rem, 80vw);
+  }
+}
+
+.gloss-form {
+  font-family: var(--font-display);
+}
+
+.gloss-lemma,
+.gloss-ipa,
+.gloss-level {
+  color: var(--muted);
+}
+
+.gloss-meaning {
+  font-weight: 600;
+}
+
+.gloss-def {
+  font-style: italic;
+}
+
+.reader-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 2rem 0;
+}
+
+.reader-vocab dl {
+  margin: 0;
+}
+
+.reader-vocab-entry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.reader-vocab dt {
+  font-weight: 700;
+}
+
+.reader-vocab dd {
+  margin: 0;
+}
+
+.reader-vocab-pos {
+  color: var(--muted);
+}
+
+.reader-credit {
+  margin-top: 2rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}

@@ -1,0 +1,16 @@
+# Catálogo pequeno para os testes; os textos ficam ao lado, em pg{gutenberg_id}.txt.
+- id: small-tale
+  gutenberg_id: 90001
+  title: A Small Tale
+  author: Jane Tester
+  level: beginner
+  section_pattern: '^CHAPTER [IVX]+\.$'
+  max_sections: 3
+
+- id: two-fables
+  gutenberg_id: 90002
+  title: Two Fables
+  author: John Sample
+  level: intermediate
+  section_pattern: '^FABLE [IVX]+\.\n.+$'
+  max_sections: 3

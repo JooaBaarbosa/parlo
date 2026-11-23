@@ -3,6 +3,7 @@ from typing import Any
 
 import anthropic
 import httpx2
+from anthropic.types import JSONOutputFormatParam, OutputConfigParam
 from pydantic import BaseModel, ValidationError
 
 from parlo.llm.base import (
@@ -79,25 +80,34 @@ class AnthropicLLM:
         schema: type[T],
         max_tokens: int,
     ) -> tuple[T, Usage]:
+        # `messages.create` + manual validation instead of `messages.parse`: `parse` raises a
+        # bare `ValidationError` on invalid or truncated JSON and the billed usage is lost.
         try:
-            response = await self._client.messages.parse(
+            response = await self._client.messages.create(
                 model=model,
                 max_tokens=max_tokens,
                 system=_system_blocks(system),  # type: ignore[arg-type]
                 messages=_message_params(messages),  # type: ignore[arg-type]
-                output_format=schema,
+                output_config=OutputConfigParam(
+                    format=JSONOutputFormatParam(
+                        type="json_schema", schema=anthropic.transform_schema(schema)
+                    )
+                ),
                 timeout=REQUEST_TIMEOUT_SECONDS,
             )
-        except ValidationError as exc:
-            raise LLMInvalidOutput(str(exc)) from exc
         except (anthropic.AnthropicError, httpx2.HTTPError) as exc:
             raise LLMError(str(exc)) from exc
-        parsed = response.parsed_output
-        if parsed is None:
-            raise LLMInvalidOutput(
-                "Model returned no structured output", usage=_usage(model, response.usage)
-            )
-        return parsed, _usage(model, response.usage)
+        usage = _usage(model, response.usage)
+        if response.stop_reason == "max_tokens":
+            raise LLMInvalidOutput("Structured output truncated at max_tokens", usage=usage)
+        text = next((block.text for block in response.content if block.type == "text"), None)
+        if text is None:
+            raise LLMInvalidOutput("Model returned no structured output", usage=usage)
+        try:
+            parsed = schema.model_validate_json(text)
+        except ValidationError as exc:
+            raise LLMInvalidOutput(str(exc), usage=usage) from exc
+        return parsed, usage
 
     async def aclose(self) -> None:
         await self._client.close()
